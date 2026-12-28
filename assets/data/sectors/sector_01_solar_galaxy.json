@@ -1,0 +1,108 @@
+{
+  "sector_id": "solar_galaxy",
+  "sector_name": "Solar Galaxy",
+  "sector_number": 1,
+  "total_stars_required": 27,
+  "completion_reward": {
+    "coins": 500,
+    "ion_thruster": 2,
+    "warp_lens": 1
+  },
+  "modules": [
+    {
+      "id": "power_core",
+      "label": "POWER CORE",
+      "description": "Primary junction reactor powering the observatory spine.",
+      "star_cost": 3,
+      "anchor_xy": [0.50, 0.505],
+      "mask_polygon": [
+        [0.445, 0.455],
+        [0.57, 0.455],
+        [0.57, 0.548],
+        [0.46, 0.548],
+        [0.445, 0.505]
+      ],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "comm_dish",
+      "label": "COMM DISH",
+      "description": "High-gain parabolic relay beaming telemetry to Earth.",
+      "star_cost": 4,
+      "anchor_xy": [0.495, 0.43],
+      "mask_polygon": [
+        [0.435, 0.395],
+        [0.56, 0.395],
+        [0.56, 0.462],
+        [0.435, 0.462]
+      ],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "left_solar_wing",
+      "label": "LEFT SOLAR WING",
+      "description": "Port-side photovoltaic arrays and stabilizer truss.",
+      "star_cost": 4,
+      "anchor_xy": [0.24, 0.44],
+      "mask_polygon": [
+        [0.005, 0.365],
+        [0.445, 0.365],
+        [0.445, 0.47],
+        [0.32, 0.475],
+        [0.005, 0.505]
+      ],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "sensor_pod",
+      "label": "SENSOR POD",
+      "description": "Gold-foil spectrometers and deep-field calibration dishes.",
+      "star_cost": 5,
+      "anchor_xy": [0.30, 0.575],
+      "mask_polygon": [
+        [0.145, 0.475],
+        [0.455, 0.475],
+        [0.455, 0.575],
+        [0.37, 0.65],
+        [0.145, 0.648]
+      ],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "habitat_array",
+      "label": "HABITAT & ARRAY",
+      "description": "Pressurized crew habitat and starboard solar collectors.",
+      "star_cost": 5,
+      "anchor_xy": [0.73, 0.52],
+      "mask_polygon": [
+        [0.54, 0.365],
+        [0.995, 0.365],
+        [0.995, 0.66],
+        [0.58, 0.66],
+        [0.54, 0.54]
+      ],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "telescope_optics",
+      "label": "TELESCOPE OPTICS",
+      "description": "Nadir deep-space optical barrel and thermal radiators.",
+      "star_cost": 6,
+      "anchor_xy": [0.49, 0.615],
+      "mask_polygon": [
+        [0.425, 0.54],
+        [0.615, 0.54],
+        [0.615, 0.685],
+        [0.365, 0.685],
+        [0.365, 0.61]
+      ],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    }
+  ]
+}
