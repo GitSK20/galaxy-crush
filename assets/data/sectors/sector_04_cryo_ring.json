@@ -1,0 +1,92 @@
+{
+  "sector_id": "cryo_ring",
+  "sector_name": "Cryo Ring",
+  "sector_number": 4,
+  "level_range": [61, 80],
+  "total_stars_required": 50,
+  "motion_profile": {
+    "radial_mode": "orbital_ice_drift",
+    "focus_xy": [0.32, 0.36],
+    "particle_tint": ["#DDF6FF", "#7AD8FF", "#FFFFFF"],
+    "star_count": 140,
+    "foreground_debris_interval_s": [2.0, 4.0],
+    "station_drift_px": 13,
+    "station_roll_deg": 1.8,
+    "backdrop_overscan": 1.12,
+    "approach_scale_range": [1.00, 1.16]
+  },
+  "completion_reward": {
+    "coins": 1250,
+    "ion_thruster": 2,
+    "probe_beam": 2,
+    "warp_lens": 2
+  },
+  "modules": [
+    {
+      "id": "rear_cryo_pod",
+      "label": "REAR CRYO POD",
+      "description": "Sub-zero coolant module stabilizing the aft hull against ring frost.",
+      "star_cost": 7,
+      "anchor_xy": [0.42, 0.46],
+      "mask_rect": [0.27, 0.41, 0.50, 0.53],
+      "mask_polygon": [[0.27, 0.41], [0.50, 0.41], [0.50, 0.53], [0.27, 0.53]],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "observatory_dome",
+      "label": "TELESCOPE DOME",
+      "description": "Heated cryo-optic dome scanning the shattered ice moon rings.",
+      "star_cost": 7,
+      "anchor_xy": [0.57, 0.44],
+      "mask_rect": [0.48, 0.38, 0.67, 0.51],
+      "mask_polygon": [[0.48, 0.38], [0.67, 0.38], [0.67, 0.51], [0.48, 0.51]],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "port_solar_wing",
+      "label": "PORT SOLAR WING",
+      "description": "De-icing photovoltaic wing capturing pale reflected starlight.",
+      "star_cost": 8,
+      "anchor_xy": [0.80, 0.45],
+      "mask_rect": [0.60, 0.37, 1.00, 0.54],
+      "mask_polygon": [[0.60, 0.37], [1.00, 0.37], [1.00, 0.54], [0.60, 0.54]],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "starboard_solar_wing",
+      "label": "STARBOARD WING",
+      "description": "Reinforced broad solar array angled clear of drifting ice shards.",
+      "star_cost": 9,
+      "anchor_xy": [0.28, 0.62],
+      "mask_rect": [0.02, 0.48, 0.56, 0.78],
+      "mask_polygon": [[0.02, 0.48], [0.56, 0.48], [0.56, 0.78], [0.02, 0.78]],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "stabilizer_anchor",
+      "label": "STABILIZER POD",
+      "description": "Ventral cryo-reaction pod counteracting icy ring micro-impacts.",
+      "star_cost": 9,
+      "anchor_xy": [0.56, 0.62],
+      "mask_rect": [0.47, 0.55, 0.65, 0.68],
+      "mask_polygon": [[0.47, 0.55], [0.65, 0.55], [0.65, 0.68], [0.47, 0.68]],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "cryo_lab_array",
+      "label": "FORWARD LAB",
+      "description": "Pressurized glaciology lab cataloging deep-orbit water crystals.",
+      "star_cost": 10,
+      "anchor_xy": [0.74, 0.59],
+      "mask_rect": [0.59, 0.50, 0.90, 0.67],
+      "mask_polygon": [[0.59, 0.50], [0.90, 0.50], [0.90, 0.67], [0.59, 0.67]],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    }
+  ]
+}

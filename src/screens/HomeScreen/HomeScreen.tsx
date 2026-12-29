@@ -16,12 +16,15 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 import { RootStackParamList } from '../../types/game';
 import { HubViewport } from '../../components/HubViewport/HubViewport';
+import { SectorsModal } from '../../components/SectorsModal/SectorsModal';
 import { SpaceIcon } from '../../components/ui/SpaceIcon';
 import { CELESTIAL_SPRITES } from '../../data/celestialAssets';
 import {
+  ALL_SECTORS,
+  getNextSector,
   getNextUnbuiltModule,
   getRestorationProgress,
-  SECTOR_01_SOLAR_GALAXY,
+  getSectorById,
   SectorModuleConfig,
 } from '../../data/sectors';
 import { LEVELS } from '../../data/levels';
@@ -33,12 +36,20 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Home'>;
 
 export function HomeScreen({ navigation }: Props) {
   const isFocused = useIsFocused();
-  const { progress, buildModule, claimSectorReward, nextLifeSeconds } = useProgress();
+  const { progress, setActiveSector, buildModule, claimSectorReward, nextLifeSeconds } = useProgress();
 
-  const sector = SECTOR_01_SOLAR_GALAXY;
-  const stats = getRestorationProgress(sector, progress.builtModuleIds);
-  const nextModule = getNextUnbuiltModule(sector, progress.builtModuleIds);
+  const sector = getSectorById(progress.activeSectorId);
+  const nextSector = getNextSector(sector.sector_id);
+  const builtIds = progress.builtModuleIdsBySector[sector.sector_id] ?? [];
+  const sectorClaimed = Boolean(progress.sectorRewardsClaimed[sector.sector_id]);
+  const stats = getRestorationProgress(sector, builtIds);
+  const nextModule = getNextUnbuiltModule(sector, builtIds);
   const reducedMotion = Boolean(progress.settings.reducedMotion);
+  const sectorRange = sector.level_range ?? [1, 20];
+  const frontierLevelForSector = Math.max(
+    sectorRange[0],
+    Math.min(sectorRange[1], progress.unlockedLevel)
+  );
 
   const [buildingModuleId, setBuildingModuleId] = useState<string | null>(null);
   const [buildProgress, setBuildProgress] = useState(0);
@@ -48,6 +59,15 @@ export function HomeScreen({ navigation }: Props) {
   const [showRewardModal, setShowRewardModal] = useState(false);
   const [showNextSectorModal, setShowNextSectorModal] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
+  const [arrivalKey, setArrivalKey] = useState(0);
+  const prevSectorIdRef = useRef(sector.sector_id);
+
+  useEffect(() => {
+    if (prevSectorIdRef.current !== sector.sector_id) {
+      prevSectorIdRef.current = sector.sector_id;
+      setArrivalKey((k) => k + 1);
+    }
+  }, [sector.sector_id]);
 
   const mountedRef = useRef(true);
   const rafRef = useRef<number | null>(null);
@@ -67,15 +87,15 @@ export function HomeScreen({ navigation }: Props) {
     }
   }, [stats.percent, buildingModuleId]);
 
-  // Open Sector 1 Complete reward modal automatically when 100% built & unclaimed
+  // Open Sector Complete reward modal automatically when 100% built & unclaimed
   useEffect(() => {
-    if (stats.complete && !progress.sectorRewardClaimed && !buildingModuleId) {
+    if (stats.complete && !sectorClaimed && !buildingModuleId) {
       const t = setTimeout(() => {
         if (mountedRef.current) setShowRewardModal(true);
       }, 320);
       return () => clearTimeout(t);
     }
-  }, [stats.complete, progress.sectorRewardClaimed, buildingModuleId]);
+  }, [stats.complete, sectorClaimed, buildingModuleId, sector.sector_id]);
 
   const anyModalOpen = showSectors || showLog || showRewardModal || showNextSectorModal;
   const hubActive = isFocused && !anyModalOpen;
@@ -90,7 +110,7 @@ export function HomeScreen({ navigation }: Props) {
   const handleBuild = useCallback(
     (mod: SectorModuleConfig) => {
       if (buildingModuleId) return; // Prevent double-taps while animating
-      if (progress.builtModuleIds.includes(mod.id)) return;
+      if (builtIds.includes(mod.id)) return;
 
       if (progress.availableStars < mod.star_cost) {
         audioService.play('invalid');
@@ -102,7 +122,7 @@ export function HomeScreen({ navigation }: Props) {
       // Close Log drawer if triggered from there so user watches the weld sequence!
       setShowLog(false);
 
-      const ok = buildModule(mod.id, mod.star_cost);
+      const ok = buildModule(mod.id, mod.star_cost, sector.sector_id);
       if (!ok) return;
 
       audioService.play('weld');
@@ -137,24 +157,29 @@ export function HomeScreen({ navigation }: Props) {
       };
       rafRef.current = requestAnimationFrame(step);
     },
-    [buildingModuleId, progress.builtModuleIds, progress.availableStars, buildModule, stats, reducedMotion, flashToast]
+    [buildingModuleId, builtIds, progress.availableStars, buildModule, sector.sector_id, stats, reducedMotion, flashToast]
   );
 
   const handleClaimReward = () => {
-    const ok = claimSectorReward(sector.completion_reward);
+    const ok = claimSectorReward(sector.completion_reward, sector.sector_id);
     setShowRewardModal(false);
     if (ok) {
       audioService.play('win');
       audioService.hapticSuccess();
-      flashToast('Sector 1 rewards claimed!');
+      flashToast(`Sector ${sector.sector_number} rewards claimed!`);
     }
   };
 
   const handlePlayPrimary = () => {
     audioService.play('button');
     audioService.hapticLight();
-    if (progress.sectorRewardClaimed) {
-      setShowNextSectorModal(true);
+    if (sectorClaimed) {
+      if (nextSector) {
+        setActiveSector(nextSector.sector_id);
+        flashToast(`Welcome to Sector ${nextSector.sector_number}: ${nextSector.sector_name}`);
+      } else {
+        setShowNextSectorModal(true);
+      }
       return;
     }
     if (progress.lives <= 0) {
@@ -163,7 +188,7 @@ export function HomeScreen({ navigation }: Props) {
       Alert.alert('Out of Lives', `Next life regenerates in ${m}:${String(s).padStart(2, '0')}.`);
       return;
     }
-    navigation.navigate('Game', { levelId: progress.unlockedLevel });
+    navigation.navigate('Game', { levelId: frontierLevelForSector });
   };
 
   const handleLaunchLevel = (levelId: number) => {
@@ -181,13 +206,15 @@ export function HomeScreen({ navigation }: Props) {
       {/* Full edge-to-edge Observatory Hub Skia Viewport (bleeds behind system bars) */}
       <HubViewport
         sector={sector}
-        builtModuleIds={progress.builtModuleIds}
+        builtModuleIds={builtIds}
         nextModule={nextModule}
         availableStars={progress.availableStars}
+        unlockedLevel={progress.unlockedLevel}
         buildingModuleId={buildingModuleId}
         buildProgress={buildProgress}
         reducedMotion={reducedMotion}
         active={hubActive}
+        arrivalKey={arrivalKey}
         onBuildPress={handleBuild}
       />
 
@@ -290,19 +317,21 @@ export function HomeScreen({ navigation }: Props) {
             >
               <LinearGradient
                 colors={
-                  progress.sectorRewardClaimed
+                  sectorClaimed
                     ? ['#3C8CE0', '#1E54A4']
                     : ['#2D2A1E', '#181C28']
                 }
                 style={[
                   styles.playBtn,
-                  !progress.sectorRewardClaimed && { borderColor: '#E9B958' },
+                  !sectorClaimed && { borderColor: '#E9B958' },
                 ]}
               >
                 <Text style={styles.playText}>
-                  {progress.sectorRewardClaimed
-                    ? 'NEXT SECTOR'
-                    : `PLAY LEVEL ${progress.unlockedLevel}`}
+                  {sectorClaimed
+                    ? nextSector
+                      ? `SECTOR ${nextSector.sector_number}`
+                      : 'NEXT SECTOR'
+                    : `PLAY LEVEL ${frontierLevelForSector}`}
                 </Text>
                 <SpaceIcon name="play" size={16} />
               </LinearGradient>
@@ -325,95 +354,22 @@ export function HomeScreen({ navigation }: Props) {
         </View>
       </SafeAreaView>
 
-      {/* SECTORS / LEVEL-SELECT OVERLAY */}
-      <Modal
+      {/* SECTORS / LEVEL-SELECT OVERLAY (Concept B: Constellation Node Grid) */}
+      <SectorsModal
         visible={showSectors}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowSectors(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.overlayCard}>
-            <View style={styles.overlayHeader}>
-              <Text style={styles.overlayTitle}>SECTORS & LEVELS</Text>
-              <Pressable onPress={() => setShowSectors(false)} hitSlop={10}>
-                <Text style={styles.closeText}>CLOSE</Text>
-              </Pressable>
-            </View>
-            <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
-              {/* Featured Level 34 Pulsar Field */}
-              <Pressable
-                style={[styles.lvlRow, styles.lvlFeatured]}
-                onPress={() => handleLaunchLevel(34)}
-              >
-                <Image
-                  source={CELESTIAL_SPRITES.pulsar}
-                  style={{ width: 28, height: 28 }}
-                  resizeMode="contain"
-                />
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.lvlName, { color: COLORS.cyan }]}>
-                    Lvl 34 • Pulsar Field
-                  </Text>
-                  <Text style={styles.lvlSub}>Black Holes, Pulsars & Rogue Planets</Text>
-                </View>
-                <View style={styles.lvlStars}>
-                  {[1, 2, 3].map((n) => (
-                    <SpaceIcon
-                      key={n}
-                      name="star"
-                      size={13}
-                      dim={n > (progress.completedLevels[34]?.stars ?? 0)}
-                    />
-                  ))}
-                </View>
-              </Pressable>
-
-              {LEVELS.filter((l) => l.galaxyId === 'solar').map((lvl) => {
-                const unlocked = lvl.id <= progress.unlockedLevel;
-                const earned = progress.completedLevels[lvl.id]?.stars ?? 0;
-                return (
-                  <Pressable
-                    key={lvl.id}
-                    disabled={!unlocked}
-                    style={[styles.lvlRow, !unlocked && { opacity: 0.45 }]}
-                    onPress={() => handleLaunchLevel(lvl.id)}
-                  >
-                    <View style={styles.lvlNumBox}>
-                      <Text style={styles.lvlNum}>{lvl.id}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.lvlName}>{lvl.name}</Text>
-                      <Text style={styles.lvlSub}>
-                        {unlocked ? `${lvl.moves} moves • ${earned}/3 ★` : 'Locked'}
-                      </Text>
-                    </View>
-                    {unlocked ? (
-                      <View style={styles.lvlStars}>
-                        {[1, 2, 3].map((n) => (
-                          <SpaceIcon key={n} name="star" size={13} dim={n > earned} />
-                        ))}
-                      </View>
-                    ) : (
-                      <SpaceIcon name="lock" size={16} />
-                    )}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-
-            <Pressable
-              style={styles.fullMapLink}
-              onPress={() => {
-                setShowSectors(false);
-                navigation.navigate('GalaxyMap');
-              }}
-            >
-              <Text style={styles.fullMapLinkText}>OPEN FULL STAR CHART</Text>
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+        initialSectorId={sector.sector_id}
+        progress={progress}
+        onClose={() => setShowSectors(false)}
+        onSelectSector={(sectorId) => setActiveSector(sectorId)}
+        onLaunchLevel={(levelId, sectorId) => {
+          setActiveSector(sectorId);
+          handleLaunchLevel(levelId);
+        }}
+        onOpenStarChart={() => {
+          setShowSectors(false);
+          navigation.navigate('GalaxyMap');
+        }}
+      />
 
       {/* RESTORATION LOG CHECKLIST OVERLAY */}
       <Modal
@@ -425,7 +381,7 @@ export function HomeScreen({ navigation }: Props) {
         <View style={styles.modalBackdrop}>
           <View style={styles.overlayCard}>
             <View style={styles.overlayHeader}>
-              <Text style={styles.overlayTitle}>SOLAR GALAXY LOG</Text>
+              <Text style={styles.overlayTitle}>{sector.sector_name.toUpperCase()} LOG</Text>
               <Pressable onPress={() => setShowLog(false)} hitSlop={10}>
                 <Text style={styles.closeText}>CLOSE</Text>
               </Pressable>
@@ -437,7 +393,7 @@ export function HomeScreen({ navigation }: Props) {
 
             <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
               {sector.modules.map((m) => {
-                const isBuilt = progress.builtModuleIds.includes(m.id);
+                const isBuilt = builtIds.includes(m.id);
                 const isNext = nextModule?.id === m.id;
                 const canAfford = !isBuilt && isNext && progress.availableStars >= m.star_cost;
                 return (
@@ -480,7 +436,7 @@ export function HomeScreen({ navigation }: Props) {
         <View style={styles.modalBackdrop}>
           <Animated.View entering={ZoomIn.springify().damping(14)} style={styles.rewardCard}>
             <Text style={styles.rewardKicker}>100% RESTORED</Text>
-            <Text style={styles.rewardTitle}>SECTOR 1 COMPLETE</Text>
+            <Text style={styles.rewardTitle}>SECTOR {sector.sector_number} COMPLETE</Text>
 
             <View style={styles.rewardItems}>
               <View style={styles.rewardRow}>
@@ -497,6 +453,18 @@ export function HomeScreen({ navigation }: Props) {
                   +{sector.completion_reward.ion_thruster} Ion Thruster
                 </Text>
               </View>
+              {(sector.completion_reward.probe_beam ?? 0) > 0 && (
+                <View style={styles.rewardRow}>
+                  <Image
+                    source={CELESTIAL_SPRITES.deep_space_probe}
+                    style={{ width: 28, height: 28 }}
+                    resizeMode="contain"
+                  />
+                  <Text style={styles.rewardVal}>
+                    +{sector.completion_reward.probe_beam} Probe Beam
+                  </Text>
+                </View>
+              )}
               <View style={styles.rewardRow}>
                 <Image
                   source={CELESTIAL_SPRITES.warp_lens}
@@ -531,24 +499,24 @@ export function HomeScreen({ navigation }: Props) {
         <View style={styles.modalBackdrop}>
           <View style={styles.rewardCard}>
             <Image
-              source={CELESTIAL_SPRITES.black_hole}
-              style={{ width: 78, height: 62, marginBottom: 8 }}
+              source={require('../../../assets/hub/sector_ice_concept.jpg')}
+              style={{ width: 68, height: 112, borderRadius: 10, marginBottom: 8 }}
               resizeMode="contain"
             />
             <Text style={styles.rewardKicker}>COMING SOON</Text>
-            <Text style={styles.rewardTitle}>SECTOR 2: EVENT HORIZON</Text>
+            <Text style={styles.rewardTitle}>SECTOR 4: ICE GALAXY</Text>
             <Text style={styles.nextDesc}>
-              You restored the Solar Galaxy Observatory! Replay sectors or jump into Level 34: Pulsar Field while Sector 2 prepares for launch.
+              You restored Solar Galaxy, Event Horizon, and Neutron Drift! Replay any level for missing stars while Sector 4 prepares for launch.
             </Text>
             <Pressable
               style={[styles.claimWrap, { borderColor: COLORS.cyan }]}
               onPress={() => {
                 setShowNextSectorModal(false);
-                navigation.navigate('Game', { levelId: 34 });
+                navigation.navigate('Game', { levelId: 60 });
               }}
             >
               <LinearGradient colors={['#3C98E0', '#1E54A4']} style={styles.claimBtn}>
-                <Text style={[styles.claimText, { color: '#FFFFFF' }]}>PLAY PULSAR FIELD</Text>
+                <Text style={[styles.claimText, { color: '#FFFFFF' }]}>REPLAY MAGNETAR CORE</Text>
               </LinearGradient>
             </Pressable>
             <Pressable

@@ -181,8 +181,11 @@ export interface PlayerProgress {
   unlockedLevel: number;
   completedLevels: Record<number, { stars: number; bestScore: number }>;
   availableStars: number; // spendable star balance for hub restoration
-  builtModuleIds: string[];
-  sectorRewardClaimed: boolean;
+  activeSectorId: string;
+  builtModuleIds: string[]; // legacy Sector 1 mirror kept in sync
+  builtModuleIdsBySector: Record<string, string[]>;
+  sectorRewardClaimed: boolean; // legacy Sector 1 mirror kept in sync
+  sectorRewardsClaimed: Record<string, boolean>;
   boosters: Record<BoosterId, number>;
   lastDailyRewardDate: string | null;
   dailyStreak: number;

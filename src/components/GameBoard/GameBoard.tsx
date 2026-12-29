@@ -17,6 +17,12 @@ import { BOARD_SIZE } from '../../game/boardGenerator';
 import { CELESTIAL_SPRITES, CelestialSpriteKey, OBJECT_SPRITE_KEY } from '../../data/celestialAssets';
 import { GAME_OBJECTS } from '../../data/gameObjects';
 import { COLORS, RADII } from '../../theme';
+import {
+  appendCellBlastFx,
+  BlastDrawBatch,
+  getBlastSpec,
+  getTileClearTransform,
+} from './blastEffects';
 
 export type BoardAnimState =
   | { type: 'idle' }
@@ -190,36 +196,18 @@ export function GameBoard({
     [cellSize, disabled, armedBoosterLabel, onCellPress, onSwipeSwap]
   );
 
-  const clearParticles = useMemo(() => {
-    if (anim.type !== 'clear') return [];
-    const out: Array<{ x: number; y: number; r: number; color: string; alpha: number }> = [];
-    const p = easeOutCubic(anim.progress);
-    const alpha = Math.max(0, 1 - anim.progress * 1.1);
-    let idx = 0;
+  const clearFx = useMemo<BlastDrawBatch>(() => {
+    const empty: BlastDrawBatch = { particles: [], rings: [], beams: [] };
+    if (anim.type !== 'clear') return empty;
     for (const k of anim.clearedSet) {
       const [rr, cc] = k.split(',').map(Number);
       const cell = board[rr]?.[cc];
-      const baseColor =
-        cell?.tile && cell.tile.special !== 'black_hole'
-          ? GAME_OBJECTS[cell.tile.objectId].primaryColor
-          : '#E9B958';
+      const spec = getBlastSpec(cell?.tile, Boolean(cell && cell.asteroidHp > 0), cell?.hazardType);
       const cx = (cc + 0.5) * cellSize;
       const cy = (rr + 0.5) * cellSize;
-      for (let i = 0; i < 6; i++) {
-        const angle = (Math.PI * 2 * i) / 6 + ((rr * 3 + cc * 7) % 5) * 0.25;
-        const speed = cellSize * (0.45 + ((i + idx) % 3) * 0.2);
-        const dist = speed * p;
-        out.push({
-          x: cx + Math.cos(angle) * dist,
-          y: cy + Math.sin(angle) * dist,
-          r: Math.max(1.2, cellSize * (i % 2 === 0 ? 0.08 : 0.05) * (1 - anim.progress * 0.65)),
-          color: i % 3 === 0 ? '#FFFFFF' : baseColor,
-          alpha,
-        });
-      }
-      idx++;
+      appendCellBlastFx(empty, spec, cx, cy, rr, cc, cellSize, anim.progress);
     }
-    return out;
+    return empty;
   }, [anim, board, cellSize]);
 
   const drawTile = (
@@ -229,7 +217,8 @@ export function GameBoard({
     cx: number,
     cy: number,
     scale: number,
-    opacity: number
+    opacity: number,
+    extraRot: number = 0
   ) => {
     // Exact port of TileVisual.gd phase offset so neighbors never move in sync
     const phase = (row * 7 + col * 13) * 0.73;
@@ -239,7 +228,15 @@ export function GameBoard({
     const isSelectedTile = Boolean(selected && selected.row === row && selected.col === col && isIdle);
     const TAU = Math.PI * 2;
 
-    let rot = 0;
+    // Preserve continuous spin angle during clear so rotating objects never snap back to 0°
+    let rot = extraRot;
+    if (!isIdle && (tile.special === 'black_hole' || tile.objectId === 'black_hole')) {
+      rot = (elapsed * degToRad(40.0) + phase) % TAU + extraRot;
+    } else if (!isIdle && (tile.objectId === 'spiral_galaxy' || tile.objectId === 'purple_galaxy')) {
+      rot = (elapsed * degToRad(7.0) + phase) % TAU + extraRot;
+    } else if (!isIdle && tile.objectId === 'golden_star') {
+      rot = (elapsed * degToRad(4.0) + phase) % TAU + extraRot;
+    }
     let bobY = 0;
     let breathe = 1;
     let tileOpacity = opacity;
@@ -364,11 +361,51 @@ export function GameBoard({
 
     if (tile.special === 'black_hole') {
       const bs = drawSize;
+      const coreSize = bs * 0.72;
+      const grbSize = bs * 0.96;
+      const ringR = bs * 0.44;
+      const pulseR = ringR * (0.98 + 0.04 * Math.sin(t * 4.5));
+      const sparkAngle = -elapsed * degToRad(28.0) + phase;
+      const sparks = [0, 1, 2, 3].map((idx) => {
+        const a = sparkAngle + (idx * Math.PI) / 2;
+        return {
+          x: drawCx + Math.cos(a) * ringR,
+          y: drawCy + Math.sin(a) * ringR,
+          color: idx % 2 === 0 ? '#FFF2D6' : '#8EE4FF',
+        };
+      });
+
       return (
         <Group key={`tile_${tile.id}`} opacity={tileOpacity}>
-          <Circle cx={drawCx} cy={drawCy} r={bs * 0.46} style="stroke" strokeWidth={2.2} color="#E9B958">
-            <BlurMask blur={5} style="normal" />
+          {/* Distinct violet-magenta singularity aura so it never blends with regular black_hole tiles */}
+          <Circle cx={drawCx} cy={drawCy} r={pulseR} color="rgba(168, 108, 245, 0.46)">
+            <BlurMask blur={8} style="normal" />
           </Circle>
+
+          {/* Counter-rotating gamma-ray burst backdrop */}
+          {imgGRB && (
+            <Group
+              opacity={0.78}
+              transform={[
+                { translateX: drawCx },
+                { translateY: drawCy },
+                { rotate: -rot * 0.35 },
+                { translateX: -drawCx },
+                { translateY: -drawCy },
+              ]}
+            >
+              <SkiaImage
+                image={imgGRB}
+                x={drawCx - grbSize / 2}
+                y={drawCy - grbSize / 2}
+                width={grbSize}
+                height={grbSize}
+                fit="contain"
+              />
+            </Group>
+          )}
+
+          {/* Rotating singularity core */}
           <Group
             transform={[
               { translateX: drawCx },
@@ -381,14 +418,39 @@ export function GameBoard({
             {imgBlackHole && (
               <SkiaImage
                 image={imgBlackHole}
-                x={drawCx - bs / 2}
-                y={drawCy - bs / 2}
-                width={bs}
-                height={bs}
+                x={drawCx - coreSize / 2}
+                y={drawCy - coreSize / 2}
+                width={coreSize}
+                height={coreSize}
                 fit="contain"
               />
             )}
           </Group>
+
+          {/* Crisp dual containment rings (style="solid" preserves sharp line + soft glow) */}
+          <Circle
+            cx={drawCx}
+            cy={drawCy}
+            r={ringR * 0.86}
+            style="stroke"
+            strokeWidth={1.4}
+            color="rgba(142, 228, 255, 0.88)"
+          />
+          <Circle
+            cx={drawCx}
+            cy={drawCy}
+            r={ringR}
+            style="stroke"
+            strokeWidth={2.2}
+            color="#F5C968"
+          >
+            <BlurMask blur={3} style="solid" />
+          </Circle>
+
+          {/* 4 orbiting energy nodes */}
+          {sparks.map((s, idx) => (
+            <Circle key={`bh_sp_${tile.id}_${idx}`} cx={s.x} cy={s.y} r={2.3} color={s.color} />
+          ))}
         </Group>
       );
     }
@@ -575,7 +637,7 @@ export function GameBoard({
                       </Group>
                     )}
 
-                    {/* Match pop flash */}
+                    {/* Match pop flash tinted by matched object type */}
                     {anim.type === 'clear' && anim.clearedSet.has(keyOf(r, c)) && (
                       <RoundedRect
                         x={x + 1.5}
@@ -583,7 +645,7 @@ export function GameBoard({
                         width={cellSize - 3}
                         height={cellSize - 3}
                         r={wr}
-                        color="#FFF4DA"
+                        color={getBlastSpec(cell.tile, cell.asteroidHp > 0, cell.hazardType).flash}
                         opacity={Math.max(0, (1 - anim.progress) * 0.45)}
                       />
                     )}
@@ -631,6 +693,7 @@ export function GameBoard({
                 let cy = baseCy;
                 let scale = 1;
                 let opacity = 1;
+                let extraRot = 0;
 
                 if (anim.type === 'swap') {
                   const isFrom = anim.from.row === r && anim.from.col === c;
@@ -647,13 +710,11 @@ export function GameBoard({
                 }
 
                 if (anim.type === 'clear' && anim.clearedSet.has(keyOf(r, c))) {
-                  if (anim.progress < 0.35) {
-                    scale = 1 + (anim.progress / 0.35) * 0.25;
-                  } else {
-                    const p = (anim.progress - 0.35) / 0.65;
-                    scale = Math.max(0.05, 1.25 * (1 - p * p));
-                    opacity = Math.max(0, 1 - p);
-                  }
+                  const spec = getBlastSpec(tile, false);
+                  const tx = getTileClearTransform(spec.style, anim.progress);
+                  scale = tx.scale;
+                  opacity = tx.opacity;
+                  extraRot = tx.extraRot;
                 }
 
                 if (anim.type === 'fall') {
@@ -665,7 +726,7 @@ export function GameBoard({
                   }
                 }
 
-                return drawTile(tile, r, c, cx, cy, scale, opacity);
+                return drawTile(tile, r, c, cx, cy, scale, opacity, extraRot);
               })
             )}
 
@@ -723,7 +784,68 @@ export function GameBoard({
                 return null;
               })}
 
-            {clearParticles.map((pt, idx) => (
+            {/* Per-object custom blast rings (spiral glow, implosion, tilted Saturn ring, nebula puff, EMP) */}
+            {clearFx.rings.map((rg, idx) => {
+              const circle = rg.filled ? (
+                <Circle key={`brg_${idx}`} cx={rg.cx} cy={rg.cy} r={rg.r} color={rg.color} opacity={rg.alpha} />
+              ) : (
+                <Circle
+                  key={`brg_${idx}`}
+                  cx={rg.cx}
+                  cy={rg.cy}
+                  r={rg.r}
+                  style="stroke"
+                  strokeWidth={rg.strokeWidth}
+                  color={rg.color}
+                  opacity={rg.alpha}
+                />
+              );
+
+              if (rg.tiltRad || rg.squashY) {
+                return (
+                  <Group
+                    key={`brg_grp_${idx}`}
+                    transform={[
+                      { translateX: rg.cx },
+                      { translateY: rg.cy },
+                      { rotate: rg.tiltRad ?? 0 },
+                      { scaleY: rg.squashY ?? 1 },
+                      { translateX: -rg.cx },
+                      { translateY: -rg.cy },
+                    ]}
+                  >
+                    {circle}
+                  </Group>
+                );
+              }
+              return circle;
+            })}
+
+            {/* Per-object custom beams (pulsar relativistic jets, golden star flare spikes) */}
+            {clearFx.beams.map((bm, idx) => (
+              <Group
+                key={`bbm_${idx}`}
+                opacity={bm.alpha}
+                transform={[
+                  { translateX: bm.cx },
+                  { translateY: bm.cy },
+                  { rotate: bm.angleRad },
+                  { translateX: -bm.cx },
+                  { translateY: -bm.cy },
+                ]}
+              >
+                <RoundedRect
+                  x={bm.cx - bm.length / 2}
+                  y={bm.cy - bm.thickness / 2}
+                  width={bm.length}
+                  height={bm.thickness}
+                  r={bm.thickness / 2}
+                  color={bm.color}
+                />
+              </Group>
+            ))}
+
+            {clearFx.particles.map((pt, idx) => (
               <Circle key={`pt_${idx}`} cx={pt.x} cy={pt.y} r={pt.r} color={pt.color} opacity={pt.alpha} />
             ))}
           </Canvas>

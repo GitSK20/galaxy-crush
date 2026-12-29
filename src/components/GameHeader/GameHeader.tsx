@@ -62,9 +62,16 @@ export function GameHeader({
       {/* Row 1: LEVEL / SCORE | MOVES | PAUSE */}
       <View style={styles.topRow}>
         <View style={styles.levelCard}>
-          <Text style={styles.levelText} numberOfLines={1}>
-            {sector ? `LEVEL ${levelId} · ${sector.toUpperCase()}` : `LEVEL ${levelId}`}
-          </Text>
+          <View style={styles.levelTitleRow}>
+            <Text style={styles.levelText} numberOfLines={1}>
+              LEVEL {levelId}
+            </Text>
+            {sector ? (
+              <Text style={styles.sectorText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.72}>
+                · {sector.toUpperCase()}
+              </Text>
+            ) : null}
+          </View>
           <Text style={styles.scoreText} numberOfLines={1}>
             SCORE: <Text style={styles.scoreNum}>{score.toLocaleString()}</Text>
           </Text>
@@ -152,11 +159,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     justifyContent: 'center',
   },
+  levelTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 5,
+  },
   levelText: {
     color: '#F4F8FF',
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: '800',
-    letterSpacing: 0.6,
+    letterSpacing: 0.5,
+  },
+  sectorText: {
+    flexShrink: 1,
+    color: COLORS.gold,
+    fontSize: 11,
+    fontWeight: '700',
+    letterSpacing: 0.5,
   },
   scoreText: {
     color: COLORS.textSecondary,

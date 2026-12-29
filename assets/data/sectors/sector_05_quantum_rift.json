@@ -1,0 +1,92 @@
+{
+  "sector_id": "quantum_rift",
+  "sector_name": "Quantum Rift",
+  "sector_number": 5,
+  "level_range": [81, 100],
+  "total_stars_required": 52,
+  "motion_profile": {
+    "radial_mode": "vortex_pull_warp",
+    "focus_xy": [0.29, 0.39],
+    "particle_tint": ["#8BE9FF", "#FFD27D", "#FFFFFF"],
+    "star_count": 150,
+    "foreground_debris_interval_s": [2.0, 3.5],
+    "station_drift_px": 12,
+    "station_roll_deg": 2.0,
+    "backdrop_overscan": 1.12,
+    "approach_scale_range": [1.00, 1.16]
+  },
+  "completion_reward": {
+    "coins": 1500,
+    "ion_thruster": 3,
+    "probe_beam": 2,
+    "warp_lens": 2
+  },
+  "modules": [
+    {
+      "id": "docking_nozzle",
+      "label": "DOCKING NOZZLE",
+      "description": "Phase-aligned docking collar anchoring supply shuttles near the rift.",
+      "star_cost": 7,
+      "anchor_xy": [0.34, 0.46],
+      "mask_rect": [0.22, 0.40, 0.46, 0.55],
+      "mask_polygon": [[0.22, 0.40], [0.46, 0.40], [0.46, 0.55], [0.22, 0.55]],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "emitter_pod",
+      "label": "EMITTER POD",
+      "description": "Sub-space harmonic emitter dampening wormhole shear waves.",
+      "star_cost": 8,
+      "anchor_xy": [0.72, 0.63],
+      "mask_rect": [0.58, 0.54, 0.88, 0.745],
+      "mask_polygon": [[0.58, 0.54], [0.88, 0.54], [0.88, 0.745], [0.58, 0.745]],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "port_ring_arc",
+      "label": "PORT RING ARC",
+      "description": "Curved habitat arc balancing centrifugal tension across the rift side.",
+      "star_cost": 8,
+      "anchor_xy": [0.26, 0.58],
+      "mask_rect": [0.06, 0.49, 0.46, 0.68],
+      "mask_polygon": [[0.06, 0.49], [0.46, 0.49], [0.46, 0.68], [0.06, 0.68]],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "starboard_ring_arc",
+      "label": "STARBOARD ARC",
+      "description": "Outer superconducting truss completing the gravitational ring.",
+      "star_cost": 9,
+      "anchor_xy": [0.81, 0.50],
+      "mask_rect": [0.68, 0.42, 0.96, 0.60],
+      "mask_polygon": [[0.68, 0.42], [0.96, 0.42], [0.96, 0.60], [0.68, 0.60]],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "upper_arch_masts",
+      "label": "UPPER MASTS",
+      "description": "Zenith telemetry masts measuring entangled photon drift.",
+      "star_cost": 10,
+      "anchor_xy": [0.56, 0.39],
+      "mask_rect": [0.35, 0.34, 0.76, 0.48],
+      "mask_polygon": [[0.35, 0.34], [0.76, 0.34], [0.76, 0.48], [0.35, 0.48]],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "gyro_gold_ring",
+      "label": "GOLD GYRO RING",
+      "description": "Gilded counter-rotating gyro locking the observatory inside warp space.",
+      "star_cost": 10,
+      "anchor_xy": [0.58, 0.56],
+      "mask_rect": [0.38, 0.42, 0.79, 0.72],
+      "mask_polygon": [[0.38, 0.42], [0.79, 0.42], [0.79, 0.72], [0.38, 0.72]],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    }
+  ]
+}

@@ -18,19 +18,27 @@ type Props = NativeStackScreenProps<RootStackParamList, 'GalaxyMap'>;
 const GALAXY_SPRITE = (id: string) => {
   switch (id) {
     case 'solar':
-      return CELESTIAL_SPRITES.coronal_mass_ejection;
+      return require('../../../assets/hub/hub_full_restored.jpg');
+    case 'event_horizon':
+      return require('../../../assets/hub/hub_s2_restored.jpg');
+    case 'neutron_drift':
     case 'pulsar_field':
-      return CELESTIAL_SPRITES.pulsar;
+      return require('../../../assets/hub/hub_s3_restored.jpg');
+    case 'cryo_ring':
     case 'ice':
-      return CELESTIAL_SPRITES.comet_nucleus;
+      return require('../../../assets/hub/sector_ice_concept.jpg');
+    case 'magma_forge':
     case 'volcano':
-      return CELESTIAL_SPRITES.planetary_nebula;
+      return require('../../../assets/hub/sector_volcano_concept.jpg');
     case 'alien':
-      return CELESTIAL_SPRITES.magnetar;
+      return require('../../../assets/hub/sector_alien_concept.jpg');
     case 'dark':
-      return CELESTIAL_SPRITES.black_hole;
+      return require('../../../assets/hub/sector_dark_concept.jpg');
     case 'crystal':
-      return CELESTIAL_SPRITES.supernova_remnant;
+      return require('../../../assets/hub/sector_crystal_concept.jpg');
+    case 'quantum_rift':
+    case 'quantum':
+      return require('../../../assets/hub/sector_quantum_concept.jpg');
     default:
       return CELESTIAL_SPRITES.spiral_galaxy;
   }
@@ -60,7 +68,7 @@ export function GalaxyMapScreen({ navigation }: Props) {
           </Pressable>
           <View style={{ alignItems: 'center' }}>
             <Text style={styles.title}>Galaxy Map</Text>
-            <Text style={styles.starsBadge}>★ {totalStars} / 60 Stars</Text>
+            <Text style={styles.starsBadge}>★ {totalStars} / 360 Stars</Text>
           </View>
           <View style={styles.coinPill}>
             <SpaceIcon name="coin" size={14} />
@@ -94,15 +102,144 @@ export function GalaxyMapScreen({ navigation }: Props) {
             ))}
           </ScrollView>
 
-          <Text style={styles.sectionTitle}>FEATURED SECTOR • PULSAR FIELD</Text>
-          <View style={{ marginBottom: 18 }}>
-            <LevelCard
-              level={getLevelById(34)}
-              unlocked
-              isCurrent
-              stars={progress.completedLevels[34]?.stars ?? 0}
-              onPress={() => handleOpenLevel(34)}
-            />
+          <Text style={styles.sectionTitle}>SECTOR 6 • MAGMA FORGE (101–120)</Text>
+          <View style={styles.pathList}>
+            {LEVELS.filter((l) => l.galaxyId === 'magma_forge').map((lvl, idx, arr) => {
+              const unlocked = lvl.id <= progress.unlockedLevel || lvl.id === 101;
+              const isCurrent = lvl.id === Math.max(101, progress.unlockedLevel) && progress.unlockedLevel >= 101;
+              const stars = progress.completedLevels[lvl.id]?.stars ?? 0;
+              return (
+                <View key={lvl.id}>
+                  <LevelCard
+                    level={lvl}
+                    unlocked={unlocked}
+                    isCurrent={isCurrent}
+                    stars={stars}
+                    onPress={() => handleOpenLevel(lvl.id)}
+                  />
+                  {idx < arr.length - 1 && (
+                    <View
+                      style={[
+                        styles.connector,
+                        lvl.id < progress.unlockedLevel && styles.connectorLit,
+                      ]}
+                    />
+                  )}
+                </View>
+              );
+            })}
+          </View>
+
+          <Text style={styles.sectionTitle}>SECTOR 5 • QUANTUM RIFT (81–100)</Text>
+          <View style={styles.pathList}>
+            {LEVELS.filter((l) => l.galaxyId === 'quantum_rift').map((lvl, idx, arr) => {
+              const unlocked = lvl.id <= progress.unlockedLevel || lvl.id === 81;
+              const isCurrent = lvl.id === Math.max(81, progress.unlockedLevel) && progress.unlockedLevel >= 81;
+              const stars = progress.completedLevels[lvl.id]?.stars ?? 0;
+              return (
+                <View key={lvl.id}>
+                  <LevelCard
+                    level={lvl}
+                    unlocked={unlocked}
+                    isCurrent={isCurrent}
+                    stars={stars}
+                    onPress={() => handleOpenLevel(lvl.id)}
+                  />
+                  {idx < arr.length - 1 && (
+                    <View
+                      style={[
+                        styles.connector,
+                        lvl.id < progress.unlockedLevel && styles.connectorLit,
+                      ]}
+                    />
+                  )}
+                </View>
+              );
+            })}
+          </View>
+
+          <Text style={styles.sectionTitle}>SECTOR 4 • CRYO RING (61–80)</Text>
+          <View style={styles.pathList}>
+            {LEVELS.filter((l) => l.galaxyId === 'cryo_ring').map((lvl, idx, arr) => {
+              const unlocked = lvl.id <= progress.unlockedLevel || lvl.id === 61;
+              const isCurrent = lvl.id === Math.max(61, progress.unlockedLevel) && progress.unlockedLevel >= 61;
+              const stars = progress.completedLevels[lvl.id]?.stars ?? 0;
+              return (
+                <View key={lvl.id}>
+                  <LevelCard
+                    level={lvl}
+                    unlocked={unlocked}
+                    isCurrent={isCurrent}
+                    stars={stars}
+                    onPress={() => handleOpenLevel(lvl.id)}
+                  />
+                  {idx < arr.length - 1 && (
+                    <View
+                      style={[
+                        styles.connector,
+                        lvl.id < progress.unlockedLevel && styles.connectorLit,
+                      ]}
+                    />
+                  )}
+                </View>
+              );
+            })}
+          </View>
+
+          <Text style={styles.sectionTitle}>SECTOR 3 • NEUTRON DRIFT (41–60)</Text>
+          <View style={styles.pathList}>
+            {LEVELS.filter((l) => l.galaxyId === 'neutron_drift').map((lvl, idx, arr) => {
+              const unlocked = lvl.id <= progress.unlockedLevel || lvl.id === 41;
+              const isCurrent = lvl.id === Math.max(41, progress.unlockedLevel) && progress.unlockedLevel >= 41;
+              const stars = progress.completedLevels[lvl.id]?.stars ?? 0;
+              return (
+                <View key={lvl.id}>
+                  <LevelCard
+                    level={lvl}
+                    unlocked={unlocked}
+                    isCurrent={isCurrent}
+                    stars={stars}
+                    onPress={() => handleOpenLevel(lvl.id)}
+                  />
+                  {idx < arr.length - 1 && (
+                    <View
+                      style={[
+                        styles.connector,
+                        lvl.id < progress.unlockedLevel && styles.connectorLit,
+                      ]}
+                    />
+                  )}
+                </View>
+              );
+            })}
+          </View>
+
+          <Text style={styles.sectionTitle}>SECTOR 2 • EVENT HORIZON (21–40)</Text>
+          <View style={styles.pathList}>
+            {LEVELS.filter((l) => l.galaxyId === 'event_horizon').map((lvl, idx, arr) => {
+              const unlocked = lvl.id <= progress.unlockedLevel || lvl.id === 21 || lvl.id === 34;
+              const isCurrent = lvl.id === Math.max(21, progress.unlockedLevel) && progress.unlockedLevel >= 21;
+              const stars = progress.completedLevels[lvl.id]?.stars ?? 0;
+              return (
+                <View key={lvl.id}>
+                  <LevelCard
+                    level={lvl}
+                    unlocked={unlocked}
+                    isCurrent={isCurrent || lvl.id === 34}
+                    stars={stars}
+                    onPress={() => handleOpenLevel(lvl.id)}
+                  />
+                  {idx < arr.length - 1 && (
+                    <View
+                      style={[
+                        styles.connector,
+                        lvl.id < progress.unlockedLevel && styles.connectorLit,
+                      ]}
+                    />
+                  )}
+                </View>
+              );
+            })}
           </View>
 
           <Text style={styles.sectionTitle}>SOLAR GALAXY EXPEDITION</Text>
@@ -224,8 +361,12 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   galaxyImg: {
-    width: 44,
-    height: 44,
+    width: 66,
+    height: 112,
+    borderRadius: 10,
+    backgroundColor: '#050814',
+    borderWidth: 1,
+    borderColor: 'rgba(138, 168, 204, 0.32)',
   },
   galaxyName: {
     color: '#F1F6FC',

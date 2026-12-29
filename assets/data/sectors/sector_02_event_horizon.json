@@ -1,0 +1,162 @@
+{
+  "sector_id": "event_horizon",
+  "sector_name": "Event Horizon",
+  "sector_number": 2,
+  "level_range": [21, 40],
+  "total_stars_required": 36,
+  "palette": {
+    "bg_deep": "#04020B",
+    "bg_mid": "#110926",
+    "accent_primary": "#F5B84B",
+    "accent_secondary": "#7CE0FF",
+    "danger_accent": "#B56EFF"
+  },
+  "active_tiles": [
+    "spiral_galaxy",
+    "ringed_gas_giant",
+    "black_hole",
+    "planetary_nebula",
+    "pulsar"
+  ],
+  "available_phenomena": [
+    "quasar_jet",
+    "gravitational_lens",
+    "coronal_mass_ejection"
+  ],
+  "completion_reward": {
+    "coins": 750,
+    "ion_thruster": 3,
+    "probe_beam": 2,
+    "warp_lens": 2
+  },
+  "motion": {
+    "radial_mode": "inward_spiral",
+    "gravity_center_xy": [0.21, 0.37],
+    "tilt_shifts_px": [2, 8, 16, 28],
+    "layer2_overscan": 1.08,
+    "layer3_overscan": 1.04,
+    "damping": 0.07,
+    "approach_scale_min": 1.0,
+    "approach_scale_max": 1.16,
+    "ember_color": "#F5B84B",
+    "accent_glow": "#7CE0FF",
+    "warp_arrival_mode": "lensed_arc"
+  },
+  "modules": [
+    {
+      "id": "heat_shield",
+      "label": "HEAT SHIELD",
+      "description": "Curved carbon-titanium parabolic shield deflecting intense accretion radiation.",
+      "star_cost": 4,
+      "anchor_xy": [0.30, 0.44],
+      "mask_polygon": [
+        [0.18, 0.37],
+        [0.43, 0.37],
+        [0.445, 0.445],
+        [0.40, 0.475],
+        [0.35, 0.485],
+        [0.30, 0.515],
+        [0.18, 0.515]
+      ],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "tether_pylon",
+      "label": "TETHER PYLON",
+      "description": "Lower vertical stabilization pylon anchoring the station against tidal shear.",
+      "star_cost": 5,
+      "anchor_xy": [0.49, 0.57],
+      "mask_polygon": [
+        [0.436, 0.520],
+        [0.548, 0.520],
+        [0.548, 0.620],
+        [0.436, 0.620]
+      ],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "spectrometer",
+      "label": "SPECTROMETER",
+      "description": "Gold-trussed gamma-ray spectrometer boom analyzing relativistic jet plasma.",
+      "star_cost": 6,
+      "anchor_xy": [0.66, 0.42],
+      "mask_polygon": [
+        [0.54, 0.46],
+        [0.57, 0.39],
+        [0.68, 0.362],
+        [0.765, 0.362],
+        [0.77, 0.425],
+        [0.70, 0.455],
+        [0.61, 0.478],
+        [0.545, 0.488]
+      ],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "lensing_array",
+      "label": "LENSING ARRAY",
+      "description": "Hexagonal mirror interferometer ring tracking gravitational lensing arcs.",
+      "star_cost": 6,
+      "anchor_xy": [0.73, 0.54],
+      "mask_polygon": [
+        [0.535, 0.485],
+        [0.62, 0.478],
+        [0.71, 0.458],
+        [0.815, 0.458],
+        [0.968, 0.555],
+        [0.968, 0.622],
+        [0.845, 0.618],
+        [0.64, 0.630],
+        [0.62, 0.560],
+        [0.535, 0.540]
+      ],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "time_vault",
+      "label": "TIME VAULT",
+      "description": "Pressurized atomic-clock vault compensating for extreme gravitational time dilation.",
+      "star_cost": 7,
+      "anchor_xy": [0.33, 0.56],
+      "mask_polygon": [
+        [0.182, 0.555],
+        [0.32, 0.478],
+        [0.442, 0.462],
+        [0.484, 0.512],
+        [0.472, 0.548],
+        [0.425, 0.572],
+        [0.362, 0.596],
+        [0.342, 0.624],
+        [0.275, 0.645],
+        [0.182, 0.628]
+      ],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    },
+    {
+      "id": "containment_ring",
+      "label": "CONTAINMENT RING",
+      "description": "Superconducting toroidal field ring stabilizing the observatory core at the horizon.",
+      "star_cost": 8,
+      "anchor_xy": [0.49, 0.65],
+      "mask_polygon": [
+        [0.355, 0.585],
+        [0.436, 0.578],
+        [0.436, 0.620],
+        [0.548, 0.620],
+        [0.548, 0.578],
+        [0.622, 0.585],
+        [0.628, 0.648],
+        [0.545, 0.684],
+        [0.415, 0.684],
+        [0.348, 0.648]
+      ],
+      "blueprint_sprite": null,
+      "restored_sprite": null
+    }
+  ]
+}

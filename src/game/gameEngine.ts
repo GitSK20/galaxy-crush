@@ -413,7 +413,7 @@ export function executeSwap(
   let shuffled = false;
   let finalBoard = next;
   if (!findValidMove(finalBoard)) {
-    finalBoard = shuffleBoardTiles(finalBoard);
+    finalBoard = shuffleBoardTiles(finalBoard, pool);
     shuffled = true;
   }
 
@@ -530,7 +530,7 @@ export function executeBooster(
   let shuffled = false;
   let finalBoard = next;
   if (!findValidMove(finalBoard)) {
-    finalBoard = shuffleBoardTiles(finalBoard);
+    finalBoard = shuffleBoardTiles(finalBoard, pool);
     shuffled = true;
   }
 

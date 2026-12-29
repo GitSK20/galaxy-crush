@@ -91,7 +91,7 @@ All star thresholds are `[1-star, 2-star, 3-star]`. Completing all objectives al
 | Lvl | Name | Moves | Tiles | Obstacles / Layout | Objectives | Star Thresholds | Reward (+3★ Bonus) |
 |---:|---|---:|---:|---|---|---|---|
 | **1** | Starlight Launch | 18 | 5 | Clean board | Score `1,400` | 1,400 / 2,400 / 3,800 | 80 (+50) |
-| **2** | Golden Shower | 20 | 5 | Clean board | `18` Golden Stars | 1,600 / 2,800 / 4,200 | 90 (+55) |
+| **2** | Meteor Shower | 20 | 5 | Clean board | `18` Golden Stars | 1,600 / 2,800 / 4,200 | 90 (+55) |
 | **3** | Frost Orbit | 20 | 5 | Ice `r3–4, c2–5` (1-layer, 8 cells) | Break `8` Ice | 1,800 / 3,100 / 4,600 | 100 (+60) |
 | **4** | Twin Worlds | 22 | 5 | Clean board | `18` Blue + `18` Red | 2,200 / 3,600 / 5,200 | 110 (+65) |
 | **5** | Rock Field | 22 | 5 | 6 Asteroids (1 HP) | Destroy `6` Asteroids | 2,400 / 3,900 / 5,600 | 120 (+70) |

@@ -7,6 +7,7 @@ import {
   Group,
   Image as SkiaImage,
   Path,
+  Rect,
   Skia,
   useImage,
 } from '@shopify/react-native-skia';
@@ -18,8 +19,17 @@ import Animated, {
   withTiming,
   ZoomIn,
 } from 'react-native-reanimated';
-import { HUB_ASSETS, SectorConfig, SectorModuleConfig } from '../../data/sectors';
+import { getHubAssetsForSector, getSectorMotion, SectorConfig, SectorModuleConfig } from '../../data/sectors';
+import { SECTOR_THRUSTERS, SPACEFLIGHT_CONFIG } from '../../config/spaceflightConfig';
+import { useSpaceflightMotion } from '../../hooks/useSpaceflightMotion';
+import { useHubPan } from '../../hooks/useHubPan';
+import { Starfield3D } from '../Spaceflight/Starfield3D';
+import { ThrusterExhaust } from '../Spaceflight/ThrusterExhaust';
 import { COLORS, RADII } from '../../theme';
+import { EventHorizonParallax } from './EventHorizonParallax';
+import { NeutronDriftParallax } from './NeutronDriftParallax';
+import { NeutronDriftSky } from './NeutronDriftSky';
+import { SectorSplitParallax } from './SectorSplitParallax';
 
 const IMG_W = 1125;
 const IMG_H = 2000;
@@ -30,10 +40,12 @@ interface Props {
   builtModuleIds: string[];
   nextModule: SectorModuleConfig | null;
   availableStars: number;
+  unlockedLevel?: number;
   buildingModuleId: string | null;
   buildProgress: number; // 0..1 during weld animation
   reducedMotion: boolean;
   active: boolean; // pause idle drift/glow when modal or game screen is active
+  arrivalKey?: number;
   onBuildPress: (mod: SectorModuleConfig) => void;
 }
 
@@ -51,18 +63,18 @@ const SPARK_POOL: Spark[] = Array.from({ length: 18 }, (_, i) => ({
   gold: i % 2 === 0,
 }));
 
-function buildCoverTransform(viewW: number, viewH: number) {
+function buildContainTransform(viewW: number, viewH: number) {
   const viewAspect = viewW / Math.max(1, viewH);
   let drawW = viewW;
   let drawH = viewH;
   if (viewAspect > IMG_ASPECT) {
-    // Wider than 9:16: fit width, crop top/bottom slightly
-    drawW = viewW;
-    drawH = viewW / IMG_ASPECT;
-  } else {
-    // Taller than 9:16: fit height, crop left/right slightly
+    // Wider than 9:16: fit full height, keep full width visible (no top/bottom crop)
     drawH = viewH;
     drawW = viewH * IMG_ASPECT;
+  } else {
+    // Taller/narrower than 9:16: fit full width, keep full height visible (no side crop)
+    drawW = viewW;
+    drawH = viewW / IMG_ASPECT;
   }
   const offsetX = (viewW - drawW) / 2;
   const offsetY = (viewH - drawH) / 2;
@@ -85,42 +97,57 @@ export function HubViewport({
   builtModuleIds,
   nextModule,
   availableStars,
+  unlockedLevel = 1,
   buildingModuleId,
   buildProgress,
   reducedMotion,
   active,
+  arrivalKey = 0,
   onBuildPress,
 }: Props) {
   const { width: W, height: H } = useWindowDimensions();
-  const baseImg = useImage(HUB_ASSETS.baseWireframe);
-  const fullImg = useImage(HUB_ASSETS.fullRestored);
+  const hubPair = getHubAssetsForSector(sector.sector_id);
+  const useSplitParallax = Boolean(
+    hubPair.layer2Bg && hubPair.layer3Wireframe && hubPair.layer3Restored
+  );
+  const baseImg = useImage(hubPair.baseWireframe);
+  const fullImg = useImage(hubPair.fullRestored);
 
-  const { drawW, drawH, offsetX, offsetY } = useMemo(() => buildCoverTransform(W, H), [W, H]);
+  const { drawW, drawH, offsetX, offsetY } = useMemo(() => buildContainTransform(W, H), [W, H]);
 
   const [tooltipMod, setTooltipMod] = useState<SectorModuleConfig | null>(null);
   const tooltipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Subtle ambient drift (±2px float) & pulse on affordable chip — paused when inactive/reducedMotion
-  const floatVal = useSharedValue(0);
+  // Continuous gyroscope-independent orbital drift + banking/roll (±2.1° / 7s) for Sectors 1 & 3
+  const motion = getSectorMotion(sector);
+  const { tiltX, tiltY, running } = useSpaceflightMotion(motion, active && !useSplitParallax, reducedMotion);
+  const driftPhase = useSharedValue(0);
+  const bankPhase = useSharedValue(0);
   const chipPulse = useSharedValue(0);
 
   useEffect(() => {
-    if (!active || reducedMotion) {
-      floatVal.value = 0;
+    if (!running) {
+      driftPhase.value = 0;
+      bankPhase.value = 0;
       chipPulse.value = 0;
       return;
     }
-    floatVal.value = withRepeat(
-      withTiming(1, { duration: 4200, easing: Easing.inOut(Easing.sin) }),
+    driftPhase.value = withRepeat(
+      withTiming(1, { duration: 11000, easing: Easing.linear }),
       -1,
-      true
+      false
+    );
+    bankPhase.value = withRepeat(
+      withTiming(1, { duration: SPACEFLIGHT_CONFIG.STATION_BANK_PERIOD_SEC * 1000, easing: Easing.linear }),
+      -1,
+      false
     );
     chipPulse.value = withRepeat(
       withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.sin) }),
       -1,
       true
     );
-  }, [active, reducedMotion, floatVal, chipPulse]);
+  }, [running, driftPhase, bankPhase, chipPulse]);
 
   useEffect(() => {
     return () => {
@@ -128,9 +155,41 @@ export function HubViewport({
     };
   }, []);
 
-  const driftStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: (floatVal.value - 0.5) * 4 }],
-  }));
+  const handleTapCheck = (locationX: number, locationY: number, curPanX: number, curPanY: number) => {
+    const nx = (locationX - curPanX - offsetX) / drawW;
+    const ny = (locationY - curPanY - offsetY) / drawH;
+    const hit = sector.modules.find((m) => builtSet.has(m.id) && pointInPoly(nx, ny, m.mask_polygon));
+    if (hit) {
+      setTooltipMod(hit);
+      if (tooltipTimer.current) clearTimeout(tooltipTimer.current);
+      tooltipTimer.current = setTimeout(() => setTooltipMod(null), 2600);
+    } else {
+      setTooltipMod(null);
+    }
+  };
+
+  // Keep scale at 1.0 (zero crop!) with smooth gentle pan & banking so the whole sector stays visible
+  const maxPanX = 64;
+  const maxPanY = 64;
+  const { panX, panY, panHandlers } = useHubPan(maxPanX, maxPanY, sector.sector_id, handleTapCheck);
+
+  const driftStyle = useAnimatedStyle(() => {
+    const a = driftPhase.value * Math.PI * 2;
+    const b = bankPhase.value * Math.PI * 2;
+    const driftAmp = motion.station_drift_px ?? SPACEFLIGHT_CONFIG.STATION_DRIFT_PX;
+    const rollAmp = motion.station_roll_deg ?? SPACEFLIGHT_CONFIG.STATION_BANK_DEG;
+    const figX = Math.sin(a) * (driftAmp * 0.45);
+    const figY = Math.sin(a * 2) * (driftAmp * 0.3);
+    const roll = Math.sin(b) * (rollAmp * 0.55);
+    return {
+      transform: [
+        { translateX: tiltX.value * (SPACEFLIGHT_CONFIG.BACKDROP_PARALLAX_PX * 0.4) + figX + panX.value },
+        { translateY: tiltY.value * (SPACEFLIGHT_CONFIG.BACKDROP_PARALLAX_PX * 0.4) + figY + panY.value },
+        { rotate: `${roll}deg` },
+        { scale: 1 },
+      ],
+    };
+  });
 
   const chipPulseStyle = useAnimatedStyle(() => ({
     transform: [{ scale: 1 + chipPulse.value * 0.05 }],
@@ -188,11 +247,92 @@ export function HubViewport({
     }
   };
 
+  if (useSplitParallax) {
+    if (sector.sector_id === 'neutron_drift') {
+      return (
+        <NeutronDriftParallax
+          sector={sector}
+          builtModuleIds={builtModuleIds}
+          nextModule={nextModule}
+          availableStars={availableStars}
+          unlockedLevel={unlockedLevel}
+          buildingModuleId={buildingModuleId}
+          buildProgress={buildProgress}
+          reducedMotion={reducedMotion}
+          active={active}
+          arrivalKey={arrivalKey}
+          onBuildPress={onBuildPress}
+        />
+      );
+    }
+    if (sector.sector_id === 'event_horizon') {
+      return (
+        <EventHorizonParallax
+          sector={sector}
+          builtModuleIds={builtModuleIds}
+          nextModule={nextModule}
+          availableStars={availableStars}
+          unlockedLevel={unlockedLevel}
+          buildingModuleId={buildingModuleId}
+          buildProgress={buildProgress}
+          reducedMotion={reducedMotion}
+          active={active}
+          arrivalKey={arrivalKey}
+          onBuildPress={onBuildPress}
+        />
+      );
+    }
+    return (
+      <SectorSplitParallax
+        sector={sector}
+        builtModuleIds={builtModuleIds}
+        nextModule={nextModule}
+        availableStars={availableStars}
+        unlockedLevel={unlockedLevel}
+        buildingModuleId={buildingModuleId}
+        buildProgress={buildProgress}
+        reducedMotion={reducedMotion}
+        active={active}
+        arrivalKey={arrivalKey}
+        onBuildPress={onBuildPress}
+      />
+    );
+  }
+
+  const starfieldMode =
+    motion.radial_mode === 'diagonal_jet_stream'
+      ? 'diagonal_jet_stream'
+      : motion.radial_mode === 'orbital_ice_drift'
+      ? 'orbital_ice_drift'
+      : motion.radial_mode === 'vortex_pull_warp'
+      ? 'vortex_pull_warp'
+      : motion.radial_mode === 'upward_ember_surge'
+      ? 'upward_ember_surge'
+      : motion.radial_mode === 'inward_spiral'
+      ? 'orbital_inward'
+      : 'outward';
+
+  const tintPrimary =
+    motion.particle_tint?.[0] ??
+    (sector.sector_id === 'neutron_drift' ? '#7CE0FF' : '#9CE8FF');
+  const tintSecondary =
+    motion.particle_tint?.[1] ??
+    (sector.sector_id === 'neutron_drift' ? '#B5D8FF' : '#FFE0A3');
+  const accentEmber = motion.particle_tint?.[2] ?? tintSecondary;
+  const debrisIntervalS = sector.motion_profile?.foreground_debris_interval_s;
+
+  const emberCount =
+    motion.radial_mode === 'vortex_pull_warp'
+      ? 20
+      : motion.radial_mode === 'upward_ember_surge'
+      ? 14
+      : 0;
+
   return (
-    <View style={StyleSheet.absoluteFill}>
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: '#04060F' }]}>
       <Animated.View style={[StyleSheet.absoluteFill, driftStyle]}>
         <Canvas style={{ width: W, height: H }} pointerEvents="none">
-          {/* Layer 1: Base 0% Wireframe Blueprint (edge-to-edge) */}
+          {/* Layer 1: Base 0% Wireframe Blueprint (or dimmed concept backdrop for sectors 4-6) */}
           {baseImg && (
             <SkiaImage
               image={baseImg}
@@ -200,9 +340,39 @@ export function HubViewport({
               y={offsetY}
               width={drawW}
               height={drawH}
-              fit="cover"
+              fit="contain"
             />
           )}
+
+          {/* For single-concept sectors (4-6), apply subtle blueprint wash so built modules pop cleanly */}
+          {hubPair.isConceptOnly && (
+            <Rect
+              x={offsetX}
+              y={offsetY}
+              width={drawW}
+              height={drawH}
+              color="rgba(6, 14, 28, 0.46)"
+            />
+          )}
+
+          {/* Faint schematic frames over unbuilt concept-only module zones */}
+          {hubPair.isConceptOnly &&
+            sector.modules.map((m) => {
+              if (builtSet.has(m.id)) return null;
+              const clipPath = modulePaths[m.id];
+              if (!clipPath) return null;
+              const isNext = nextModule?.id === m.id;
+              return (
+                <Path
+                  key={`outline_${m.id}`}
+                  path={clipPath}
+                  style="stroke"
+                  strokeWidth={isNext ? 1.8 : 1.0}
+                  color={isNext ? tintPrimary : 'rgba(180, 212, 240, 0.34)'}
+                  opacity={isNext ? 0.82 : 0.45}
+                />
+              );
+            })}
 
           {/* Layer 2: Per-module masked restored hardware overlays */}
           {fullImg &&
@@ -224,7 +394,7 @@ export function HubViewport({
                     y={offsetY}
                     width={drawW}
                     height={drawH}
-                    fit="cover"
+                    fit="contain"
                   />
                   {/* Brief warm white-amber welding flash during reveal */}
                   {isBuilding && (
@@ -242,6 +412,17 @@ export function HubViewport({
               );
             })}
 
+          {/* Active flickering thruster exhaust locked to station drift & banking */}
+          <ThrusterExhaust
+            thrusters={SECTOR_THRUSTERS[sector.sector_id] ?? SECTOR_THRUSTERS.solar_galaxy}
+            drawW={drawW}
+            drawH={drawH}
+            offsetX={offsetX}
+            offsetY={offsetY}
+            active={active}
+            reducedMotion={reducedMotion}
+          />
+
           {/* Layer 3: Subtle breathing glow dot on already-built modules (no continuous emitters) */}
           {active &&
             sector.modules.map((m) => {
@@ -253,7 +434,8 @@ export function HubViewport({
                   cx={ax}
                   cy={ay}
                   r={18}
-                  color="rgba(110, 212, 245, 0.16)"
+                  color={hubPair.isConceptOnly ? tintPrimary : 'rgba(110, 212, 245, 0.16)'}
+                  opacity={hubPair.isConceptOnly ? 0.18 : 1}
                 >
                   <BlurMask blur={14} style="normal" />
                 </Circle>
@@ -277,7 +459,7 @@ export function HubViewport({
                     cx={sx}
                     cy={sy}
                     r={Math.max(0.8, sp.size * (1 - p * 0.55))}
-                    color={sp.gold ? '#FFE07A' : '#FFFFFF'}
+                    color={sp.gold ? accentEmber : '#FFFFFF'}
                     opacity={alpha}
                   />
                 );
@@ -287,8 +469,53 @@ export function HubViewport({
         </Canvas>
       </Animated.View>
 
-      {/* Transparent tap target for inspecting built modules */}
-      <Pressable style={StyleSheet.absoluteFill} onPress={handleViewportTap} />
+      {/* Real 3D Z-depth racing starfield + crossing foreground debris ABOVE the opaque backdrop */}
+      <Starfield3D
+        width={W}
+        height={H}
+        mode={starfieldMode}
+        jetAngleDeg={motion.jet_angle_deg ?? 68}
+        starCount={motion.star_count ?? SPACEFLIGHT_CONFIG.STAR_COUNT}
+        speedMultiplier={
+          sector.sector_id === 'neutron_drift'
+            ? 1.15
+            : sector.sector_id === 'quantum_rift'
+            ? 1.12
+            : sector.sector_id === 'magma_forge'
+            ? 1.05
+            : 0.95
+        }
+        vanishX={motion.gravity_center_xy[0]}
+        vanishY={motion.gravity_center_xy[1]}
+        tintPrimary={tintPrimary}
+        tintSecondary={tintSecondary}
+        accentEmber={accentEmber}
+        emberCount={emberCount}
+        debrisIntervalS={debrisIntervalS}
+        showForegroundDebris
+        active={active}
+        reducedMotion={reducedMotion}
+      />
+
+      {/* Sector 3 pulsing magnetar halo & jet shimmer */}
+      {sector.sector_id === 'neutron_drift' && (
+        <NeutronDriftSky
+          width={W}
+          height={H}
+          drawW={drawW}
+          drawH={drawH}
+          offsetX={offsetX}
+          offsetY={offsetY}
+          pulsarCenterXY={motion.gravity_center_xy}
+          jetAngleDeg={motion.jet_angle_deg ?? 68}
+          beamPulseHz={motion.beam_pulse_hz ?? 1.25}
+          active={active}
+          reducedMotion={reducedMotion}
+        />
+      )}
+
+      {/* Interactive pan/scroll + tap-to-inspect layer (double-tap re-centers) */}
+      <View style={StyleSheet.absoluteFill} {...panHandlers} />
 
       {/* Floating "+1 STAGE" weld callout */}
       {buildingMod && (

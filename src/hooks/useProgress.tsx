@@ -20,8 +20,9 @@ interface ProgressContextValue {
   nextLifeSeconds: number;
   canClaimDaily: boolean;
   completeLevel: (levelId: number, stars: number, score: number, coinsEarned: number, bonusCoins: number) => number;
-  buildModule: (moduleId: string, starCost: number) => boolean;
-  claimSectorReward: (reward: SectorCompletionReward) => boolean;
+  setActiveSector: (sectorId: string) => void;
+  buildModule: (moduleId: string, starCost: number, sectorId?: string) => boolean;
+  claimSectorReward: (reward: SectorCompletionReward, sectorId?: string) => boolean;
   consumeLife: () => boolean;
   buyBooster: (id: BoosterId) => boolean;
   useBooster: (id: BoosterId) => boolean;
@@ -80,8 +81,8 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
         coins: prev.coins + coinsEarned + bonusCoins,
         availableStars: prev.availableStars + deltaStars,
         unlockedLevel:
-          levelId <= 20
-            ? Math.max(prev.unlockedLevel, Math.min(20, levelId + 1))
+          levelId <= 120
+            ? Math.max(prev.unlockedLevel, Math.min(120, levelId + 1))
             : prev.unlockedLevel,
         completedLevels: {
           ...prev.completedLevels,
@@ -96,15 +97,29 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
     [commit]
   );
 
-  const buildModule = useCallback(
-    (moduleId: string, starCost: number): boolean => {
+  const setActiveSector = useCallback(
+    (sectorId: string) => {
       const prev = progressRef.current;
-      if (prev.builtModuleIds.includes(moduleId)) return false;
+      if (prev.activeSectorId === sectorId) return;
+      commit({ ...prev, activeSectorId: sectorId });
+    },
+    [commit]
+  );
+
+  const buildModule = useCallback(
+    (moduleId: string, starCost: number, sectorId?: string): boolean => {
+      const prev = progressRef.current;
+      const targetSector = sectorId ?? prev.activeSectorId ?? 'solar_galaxy';
+      const currentBuilt = prev.builtModuleIdsBySector[targetSector] ?? [];
+      if (currentBuilt.includes(moduleId)) return false;
       if (prev.availableStars < starCost) return false;
+      const nextBuilt = [...currentBuilt, moduleId];
+      const nextBySector = { ...prev.builtModuleIdsBySector, [targetSector]: nextBuilt };
       commit({
         ...prev,
         availableStars: prev.availableStars - starCost,
-        builtModuleIds: [...prev.builtModuleIds, moduleId],
+        builtModuleIdsBySector: nextBySector,
+        builtModuleIds: targetSector === 'solar_galaxy' ? nextBuilt : prev.builtModuleIds,
       });
       return true;
     },
@@ -112,13 +127,16 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
   );
 
   const claimSectorReward = useCallback(
-    (reward: SectorCompletionReward): boolean => {
+    (reward: SectorCompletionReward, sectorId?: string): boolean => {
       const prev = progressRef.current;
-      if (prev.sectorRewardClaimed) return false;
+      const targetSector = sectorId ?? prev.activeSectorId ?? 'solar_galaxy';
+      if (prev.sectorRewardsClaimed[targetSector]) return false;
       const boostAdd = rewardBoostersMap(reward);
+      const nextClaimed = { ...prev.sectorRewardsClaimed, [targetSector]: true };
       commit({
         ...prev,
-        sectorRewardClaimed: true,
+        sectorRewardsClaimed: nextClaimed,
+        sectorRewardClaimed: Boolean(nextClaimed.solar_galaxy),
         coins: prev.coins + reward.coins,
         boosters: {
           ion_hammer: prev.boosters.ion_hammer + (boostAdd.ion_hammer ?? 0),
@@ -227,6 +245,7 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
         nextLifeSeconds,
         canClaimDaily,
         completeLevel,
+        setActiveSector,
         buildModule,
         claimSectorReward,
         consumeLife,

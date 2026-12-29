@@ -30,6 +30,7 @@ import { CELESTIAL_SPRITES } from '../../data/celestialAssets';
 import { audioService } from '../../services/audioService';
 import { useProgress } from '../../hooks/useProgress';
 import { SpaceBackground } from '../../components/SpaceBackground/SpaceBackground';
+import { GravityPulseBackdrop } from '../../components/SpaceBackground/GravityPulseBackdrop';
 import { GameHeader } from '../../components/GameHeader/GameHeader';
 import { BoardAnimState, FloatingPopup, GameBoard } from '../../components/GameBoard/GameBoard';
 import { BoosterButton } from '../../components/BoosterButton/BoosterButton';
@@ -67,12 +68,42 @@ export function GameScreen({ navigation, route }: Props) {
   const [popups, setPopups] = useState<FloatingPopup[]>([]);
   const [shake, setShake] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [pulsePhase, setPulsePhase] = useState(0);
+  const [gravityPulseKey, setGravityPulseKey] = useState(0);
+  const [jetSurgeMul, setJetSurgeMul] = useState(1.0);
+  const jetSurgeRafRef = useRef<number | null>(null);
+
+  const triggerJetSurge = useCallback(() => {
+    if (progress.settings.reducedMotion) return;
+    if (jetSurgeRafRef.current !== null) cancelAnimationFrame(jetSurgeRafRef.current);
+    const startMs = Date.now();
+    const durationMs = 420;
+    setJetSurgeMul(2.5);
+    const step = () => {
+      if (!mountedRef.current) return;
+      const p = Math.min(1, (Date.now() - startMs) / durationMs);
+      // Smooth cubic ease-out from 2.5x back to 1.0x over ~0.42s
+      const eased = 1 - Math.pow(1 - p, 3);
+      setJetSurgeMul(2.5 - 1.5 * eased);
+      if (p < 1) {
+        jetSurgeRafRef.current = requestAnimationFrame(step);
+      } else {
+        jetSurgeRafRef.current = null;
+        setJetSurgeMul(1.0);
+      }
+    };
+    jetSurgeRafRef.current = requestAnimationFrame(step);
+  }, [progress.settings.reducedMotion]);
 
   const mountedRef = useRef(true);
+  const busyRef = useRef(false);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeRafRef = useRef<number | null>(null);
   const popupIdRef = useRef(1);
+
+  useEffect(() => {
+    busyRef.current = busy;
+  }, [busy]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -81,6 +112,7 @@ export function GameScreen({ navigation, route }: Props) {
       if (bannerTimer.current) clearTimeout(bannerTimer.current);
       if (idleTimer.current) clearTimeout(idleTimer.current);
       if (activeRafRef.current !== null) cancelAnimationFrame(activeRafRef.current);
+      if (jetSurgeRafRef.current !== null) cancelAnimationFrame(jetSurgeRafRef.current);
     };
   }, []);
 
@@ -91,7 +123,8 @@ export function GameScreen({ navigation, route }: Props) {
     const start = Date.now();
     const tick = (now: number) => {
       if (!mountedRef.current) return;
-      if (now - last >= 33) {
+      // Pause idle background ticker during active swap/clear/fall tweens so blasts run silky smooth
+      if (!busyRef.current && now - last >= 33) {
         last = now;
         setPulsePhase(((Date.now() - start) / 1000) % 3600);
       }
@@ -287,6 +320,22 @@ export function GameScreen({ navigation, route }: Props) {
 
         if (ev.label) showBanner(ev.label, 950);
 
+        // Sector 2 Gravity Pulse surge on cascade combos (>=2) strictly behind the 8x8 grid
+        if (level.galaxyId === 'event_horizon' && ev.comboCount >= 2 && !progress.settings.reducedMotion) {
+          setGravityPulseKey((k) => k + 1);
+        }
+        // Sector 3-6 speed surge (1.0x -> 2.5x easing back over ~0.42s) on combos (>=2) or power-up clears
+        if (
+          (level.galaxyId === 'neutron_drift' ||
+            level.galaxyId === 'cryo_ring' ||
+            level.galaxyId === 'quantum_rift' ||
+            level.galaxyId === 'magma_forge') &&
+          (ev.comboCount >= 2 || hasBH || hasBomb || hasRocket) &&
+          !progress.settings.reducedMotion
+        ) {
+          triggerJetSurge();
+        }
+
         // Popup score at match centroid
         if (ev.clearedCells.length > 0) {
           const avgR = ev.clearedCells.reduce((s, p) => s + p.row, 0) / ev.clearedCells.length;
@@ -311,7 +360,8 @@ export function GameScreen({ navigation, route }: Props) {
         // Screen shake intensity scaled by power
         const shakePower = hasBH ? 7 : hasBomb ? 5.5 : hasRocket ? 4 : ev.comboCount >= 2 ? 3 : 0;
 
-        await runTween(hasBH || hasBomb ? 280 : 220, (p) => {
+        // Hold clear/blast animation long enough (480ms normal, 620ms specials) for each object's blast FX to read clearly
+        await runTween(hasBH || hasBomb ? 620 : hasRocket ? 520 : 480, (p) => {
           if (shakePower > 0) {
             const amp = shakePower * (1 - p);
             setShake({
@@ -469,6 +519,13 @@ export function GameScreen({ navigation, route }: Props) {
       if (!useBooster(id)) return;
       setBusy(true);
       audioService.play('booster');
+      if (
+        level.galaxyId === 'event_horizon' &&
+        level.availablePhenomena?.includes('gravitational_lens') &&
+        !progress.settings.reducedMotion
+      ) {
+        setGravityPulseKey((k) => k + 1);
+      }
       const res = executeBooster(board, 'warp_shuffle', { row: 0, col: 0 }, level);
       await playCascadeSequence(res, score, moves, objectives, false);
       return;
@@ -480,7 +537,71 @@ export function GameScreen({ navigation, route }: Props) {
   };
 
   return (
-    <SpaceBackground colors={galaxy.bgGradient} variant="game">
+    <SpaceBackground
+      colors={galaxy.bgGradient}
+      variant="game"
+      mode={
+        level.galaxyId === 'event_horizon'
+          ? 'orbital_inward'
+          : level.galaxyId === 'neutron_drift'
+          ? 'diagonal_jet_stream'
+          : level.galaxyId === 'cryo_ring'
+          ? 'orbital_ice_drift'
+          : level.galaxyId === 'quantum_rift'
+          ? 'vortex_pull_warp'
+          : level.galaxyId === 'magma_forge'
+          ? 'upward_ember_surge'
+          : 'outward'
+      }
+      speedMultiplier={
+        level.galaxyId === 'neutron_drift' ||
+        level.galaxyId === 'cryo_ring' ||
+        level.galaxyId === 'quantum_rift' ||
+        level.galaxyId === 'magma_forge'
+          ? jetSurgeMul
+          : 1.0
+      }
+      surgeActive={
+        (level.galaxyId === 'neutron_drift' ||
+          level.galaxyId === 'cryo_ring' ||
+          level.galaxyId === 'quantum_rift' ||
+          level.galaxyId === 'magma_forge') &&
+        jetSurgeMul > 1.05
+      }
+      tintPrimary={
+        level.galaxyId === 'event_horizon'
+          ? '#9CE8FF'
+          : level.galaxyId === 'neutron_drift'
+          ? '#7CE0FF'
+          : level.galaxyId === 'cryo_ring'
+          ? '#DDF6FF'
+          : level.galaxyId === 'quantum_rift'
+          ? '#8BE9FF'
+          : level.galaxyId === 'magma_forge'
+          ? '#FF9A3C'
+          : '#AEE8FF'
+      }
+      tintSecondary={
+        level.galaxyId === 'event_horizon'
+          ? '#F5C468'
+          : level.galaxyId === 'cryo_ring'
+          ? '#7AD8FF'
+          : level.galaxyId === 'quantum_rift'
+          ? '#FFD27D'
+          : level.galaxyId === 'magma_forge'
+          ? '#FFD08A'
+          : '#FFE0A3'
+      }
+      active={!paused}
+      reducedMotion={Boolean(progress.settings.reducedMotion)}
+    >
+      {level.galaxyId === 'event_horizon' && (
+        <GravityPulseBackdrop
+          active={!paused}
+          reducedMotion={Boolean(progress.settings.reducedMotion)}
+          pulseKey={gravityPulseKey}
+        />
+      )}
       <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
         <GameHeader
           levelId={level.id}
