@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BoosterId, PlayerProgress } from '../types/game';
+import { computeActiveSectorBuffs } from '../data/sectors';
 
 const STORAGE_KEY = 'galaxy_crush_progress_v1';
 
@@ -42,6 +43,8 @@ export function createDefaultProgress(): PlayerProgress {
       quantum_rift: false,
       magma_forge: false,
     },
+    lastSupplyClaimBySector: {},
+    completedTransits: {},
     boosters: {
       ion_hammer: 3,
       row_rocket: 2,
@@ -60,24 +63,32 @@ export function createDefaultProgress(): PlayerProgress {
 }
 
 export function applyLifeRegeneration(progress: PlayerProgress, now: number = Date.now()): PlayerProgress {
-  if (progress.lives >= progress.maxLives) {
-    return { ...progress, lives: progress.maxLives, lastLifeRegenAt: now };
+  const buffs = computeActiveSectorBuffs(progress.builtModuleIdsBySector);
+  const maxLives = buffs.maxLives;
+  const regenMs = buffs.lifeRegenMs;
+  if (progress.lives >= maxLives) {
+    if (progress.maxLives === maxLives && progress.lives === maxLives) return progress;
+    return { ...progress, lives: Math.min(progress.lives, maxLives), maxLives, lastLifeRegenAt: now };
   }
   const elapsed = Math.max(0, now - progress.lastLifeRegenAt);
-  const gained = Math.floor(elapsed / LIFE_REGEN_MS);
-  if (gained <= 0) return progress;
-  const nextLives = Math.min(progress.maxLives, progress.lives + gained);
-  const nextTimestamp = nextLives >= progress.maxLives ? now : progress.lastLifeRegenAt + gained * LIFE_REGEN_MS;
+  const gained = Math.floor(elapsed / regenMs);
+  if (gained <= 0) {
+    return progress.maxLives === maxLives ? progress : { ...progress, maxLives };
+  }
+  const nextLives = Math.min(maxLives, progress.lives + gained);
+  const nextTimestamp = nextLives >= maxLives ? now : progress.lastLifeRegenAt + gained * regenMs;
   return {
     ...progress,
     lives: nextLives,
+    maxLives,
     lastLifeRegenAt: nextTimestamp,
   };
 }
 
 export function getNextLifeCountdownSeconds(progress: PlayerProgress, now: number = Date.now()): number {
-  if (progress.lives >= progress.maxLives) return 0;
-  const remainingMs = Math.max(0, LIFE_REGEN_MS - (now - progress.lastLifeRegenAt));
+  const buffs = computeActiveSectorBuffs(progress.builtModuleIdsBySector);
+  if (progress.lives >= buffs.maxLives) return 0;
+  const remainingMs = Math.max(0, buffs.lifeRegenMs - (now - progress.lastLifeRegenAt));
   return Math.ceil(remainingMs / 1000);
 }
 
@@ -153,6 +164,8 @@ export async function loadPlayerProgress(): Promise<PlayerProgress> {
       builtModuleIdsBySector: builtBySector,
       sectorRewardClaimed: Boolean(rewardsBySector.solar_galaxy),
       sectorRewardsClaimed: rewardsBySector,
+      lastSupplyClaimBySector: parsed.lastSupplyClaimBySector ?? {},
+      completedTransits: parsed.completedTransits ?? {},
       boosters: { ...base.boosters, ...(parsed.boosters ?? {}) },
       settings: { ...base.settings, ...(parsed.settings ?? {}) },
       completedLevels,

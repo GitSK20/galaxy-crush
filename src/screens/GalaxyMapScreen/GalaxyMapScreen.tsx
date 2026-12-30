@@ -9,6 +9,7 @@ import { SpaceIcon } from '../../components/ui/SpaceIcon';
 import { CELESTIAL_SPRITES } from '../../data/celestialAssets';
 import { GALAXIES } from '../../data/galaxies';
 import { getLevelById, LEVELS } from '../../data/levels';
+import { getSectorById, isSectorUnlocked } from '../../data/sectors';
 import { useProgress } from '../../hooks/useProgress';
 import { audioService } from '../../services/audioService';
 import { COLORS, RADII } from '../../theme';
@@ -20,16 +21,16 @@ const GALAXY_SPRITE = (id: string) => {
     case 'solar':
       return require('../../../assets/hub/hub_full_restored.jpg');
     case 'event_horizon':
-      return require('../../../assets/hub/hub_s2_restored.jpg');
+      return require('../../../assets/hub/hub_s2_layer2_blackhole_bg.jpg');
     case 'neutron_drift':
     case 'pulsar_field':
-      return require('../../../assets/hub/hub_s3_restored.jpg');
+      return require('../../../assets/hub/sector_03/hub_s3_layer2_pulsar_bg.jpg');
     case 'cryo_ring':
     case 'ice':
-      return require('../../../assets/hub/sector_ice_concept.jpg');
+      return require('../../../assets/hub/sector_04/hub_s4_layer2_cryo_bg.jpg');
     case 'magma_forge':
     case 'volcano':
-      return require('../../../assets/hub/sector_volcano_concept.jpg');
+      return require('../../../assets/hub/sector_06/hub_s6_layer2_volcano_bg.jpg');
     case 'alien':
       return require('../../../assets/hub/sector_alien_concept.jpg');
     case 'dark':
@@ -38,7 +39,7 @@ const GALAXY_SPRITE = (id: string) => {
       return require('../../../assets/hub/sector_crystal_concept.jpg');
     case 'quantum_rift':
     case 'quantum':
-      return require('../../../assets/hub/sector_quantum_concept.jpg');
+      return require('../../../assets/hub/sector_05/hub_s5_layer2_wormhole_bg.jpg');
     default:
       return CELESTIAL_SPRITES.spiral_galaxy;
   }
@@ -46,6 +47,9 @@ const GALAXY_SPRITE = (id: string) => {
 
 export function GalaxyMapScreen({ navigation }: Props) {
   const { progress, totalStars } = useProgress();
+
+  const sectorOpen = (sectorId: string) =>
+    isSectorUnlocked(getSectorById(sectorId), progress.builtModuleIdsBySector, progress.completedLevels);
 
   const handleOpenLevel = (levelId: number) => {
     audioService.play('button');
@@ -72,7 +76,7 @@ export function GalaxyMapScreen({ navigation }: Props) {
           </View>
           <View style={styles.coinPill}>
             <SpaceIcon name="coin" size={14} />
-            <Text style={styles.coinText}>{progress.coins}</Text>
+            <Text style={styles.coinText}>{progress.coins.toLocaleString()}</Text>
           </View>
         </View>
 
@@ -105,7 +109,7 @@ export function GalaxyMapScreen({ navigation }: Props) {
           <Text style={styles.sectionTitle}>SECTOR 6 • MAGMA FORGE (101–120)</Text>
           <View style={styles.pathList}>
             {LEVELS.filter((l) => l.galaxyId === 'magma_forge').map((lvl, idx, arr) => {
-              const unlocked = lvl.id <= progress.unlockedLevel || lvl.id === 101;
+              const unlocked = sectorOpen('magma_forge') && (lvl.id <= progress.unlockedLevel || lvl.id === 101);
               const isCurrent = lvl.id === Math.max(101, progress.unlockedLevel) && progress.unlockedLevel >= 101;
               const stars = progress.completedLevels[lvl.id]?.stars ?? 0;
               return (
@@ -133,7 +137,7 @@ export function GalaxyMapScreen({ navigation }: Props) {
           <Text style={styles.sectionTitle}>SECTOR 5 • QUANTUM RIFT (81–100)</Text>
           <View style={styles.pathList}>
             {LEVELS.filter((l) => l.galaxyId === 'quantum_rift').map((lvl, idx, arr) => {
-              const unlocked = lvl.id <= progress.unlockedLevel || lvl.id === 81;
+              const unlocked = sectorOpen('quantum_rift') && (lvl.id <= progress.unlockedLevel || lvl.id === 81);
               const isCurrent = lvl.id === Math.max(81, progress.unlockedLevel) && progress.unlockedLevel >= 81;
               const stars = progress.completedLevels[lvl.id]?.stars ?? 0;
               return (
@@ -161,7 +165,7 @@ export function GalaxyMapScreen({ navigation }: Props) {
           <Text style={styles.sectionTitle}>SECTOR 4 • CRYO RING (61–80)</Text>
           <View style={styles.pathList}>
             {LEVELS.filter((l) => l.galaxyId === 'cryo_ring').map((lvl, idx, arr) => {
-              const unlocked = lvl.id <= progress.unlockedLevel || lvl.id === 61;
+              const unlocked = sectorOpen('cryo_ring') && (lvl.id <= progress.unlockedLevel || lvl.id === 61);
               const isCurrent = lvl.id === Math.max(61, progress.unlockedLevel) && progress.unlockedLevel >= 61;
               const stars = progress.completedLevels[lvl.id]?.stars ?? 0;
               return (
@@ -189,7 +193,7 @@ export function GalaxyMapScreen({ navigation }: Props) {
           <Text style={styles.sectionTitle}>SECTOR 3 • NEUTRON DRIFT (41–60)</Text>
           <View style={styles.pathList}>
             {LEVELS.filter((l) => l.galaxyId === 'neutron_drift').map((lvl, idx, arr) => {
-              const unlocked = lvl.id <= progress.unlockedLevel || lvl.id === 41;
+              const unlocked = sectorOpen('neutron_drift') && (lvl.id <= progress.unlockedLevel || lvl.id === 41);
               const isCurrent = lvl.id === Math.max(41, progress.unlockedLevel) && progress.unlockedLevel >= 41;
               const stars = progress.completedLevels[lvl.id]?.stars ?? 0;
               return (
@@ -217,7 +221,7 @@ export function GalaxyMapScreen({ navigation }: Props) {
           <Text style={styles.sectionTitle}>SECTOR 2 • EVENT HORIZON (21–40)</Text>
           <View style={styles.pathList}>
             {LEVELS.filter((l) => l.galaxyId === 'event_horizon').map((lvl, idx, arr) => {
-              const unlocked = lvl.id <= progress.unlockedLevel || lvl.id === 21 || lvl.id === 34;
+              const unlocked = sectorOpen('event_horizon') && (lvl.id <= progress.unlockedLevel || lvl.id === 21 || lvl.id === 34);
               const isCurrent = lvl.id === Math.max(21, progress.unlockedLevel) && progress.unlockedLevel >= 21;
               const stars = progress.completedLevels[lvl.id]?.stars ?? 0;
               return (

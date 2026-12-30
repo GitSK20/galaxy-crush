@@ -186,6 +186,8 @@ export interface PlayerProgress {
   builtModuleIdsBySector: Record<string, string[]>;
   sectorRewardClaimed: boolean; // legacy Sector 1 mirror kept in sync
   sectorRewardsClaimed: Record<string, boolean>;
+  lastSupplyClaimBySector?: Record<string, number>; // epoch ms of last 4h supply drop claim per restored sector
+  completedTransits?: Record<string, boolean>; // tracks first-time Sky Transit completions
   boosters: Record<BoosterId, number>;
   lastDailyRewardDate: string | null;
   dailyStreak: number;
@@ -215,6 +217,10 @@ export type RootStackParamList = {
     levelId: number;
     score: number;
     targetSummary: string;
+  };
+  SkyTransit: {
+    transitId: string;
+    isReplay?: boolean;
   };
   Settings: undefined;
 };

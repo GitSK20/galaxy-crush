@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Modal,
@@ -20,7 +20,14 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { LevelConfig, PlayerProgress } from '../../types/game';
-import { ALL_SECTORS, SectorConfig } from '../../data/sectors';
+import {
+  ALL_SECTORS,
+  getPreviousSector,
+  getSectorPerk,
+  isSectorUnlocked,
+  SectorConfig,
+  SUPPLY_DROP_INTERVAL_MS,
+} from '../../data/sectors';
 import { LEVELS } from '../../data/levels';
 import { CELESTIAL_SPRITES } from '../../data/celestialAssets';
 import { SpaceIcon } from '../ui/SpaceIcon';
@@ -30,6 +37,7 @@ import { COLORS, RADII } from '../../theme';
 interface Props {
   visible: boolean;
   initialSectorId: string;
+  focusIncomplete?: boolean;
   progress: PlayerProgress;
   onClose: () => void;
   onSelectSector: (sectorId: string) => void;
@@ -53,11 +61,11 @@ function sectorThumb(sectorId: string) {
     case 'neutron_drift':
       return CELESTIAL_SPRITES.pulsar;
     case 'cryo_ring':
-      return require('../../../assets/hub/sector_04/hub_s4_layer2_cryo_bg.png');
+      return require('../../../assets/hub/sector_04/hub_s4_layer2_cryo_bg.jpg');
     case 'quantum_rift':
-      return require('../../../assets/hub/sector_05/hub_s5_layer2_wormhole_bg.png');
+      return require('../../../assets/hub/sector_05/hub_s5_layer2_wormhole_bg.jpg');
     case 'magma_forge':
-      return require('../../../assets/hub/sector_06/hub_s6_layer2_volcano_bg.png');
+      return require('../../../assets/hub/sector_06/hub_s6_layer2_volcano_bg.jpg');
     default:
       return CELESTIAL_SPRITES.ringed_gas_giant;
   }
@@ -132,6 +140,7 @@ function FrontierPulseRing({ size, active }: { size: number; active: boolean }) 
 export function SectorsModal({
   visible,
   initialSectorId,
+  focusIncomplete = false,
   progress,
   onClose,
   onSelectSector,
@@ -142,18 +151,31 @@ export function SectorsModal({
   const [selectedSectorId, setSelectedSectorId] = useState(initialSectorId);
   const [selectedLevelId, setSelectedLevelId] = useState<number>(1);
   const [gridWidth, setGridWidth] = useState(Math.max(240, winW - 60));
+  const gridScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
-  // Sync modal tab cleanly whenever modal opens
+  // Sync modal tab cleanly whenever modal opens (scrolling to <3★ levels when requested)
   useEffect(() => {
     if (!visible) return;
     setSelectedSectorId(initialSectorId);
     const sec = ALL_SECTORS.find((s) => s.sector_id === initialSectorId) ?? ALL_SECTORS[0];
     const lvls = sectorLevels(sec);
-    const frontier =
-      lvls.find((l) => isLevelUnlocked(l, sec, progress.unlockedLevel) && !(progress.completedLevels[l.id]?.stars)) ??
-      lvls[0];
-    if (frontier) setSelectedLevelId(frontier.id);
-  }, [visible, initialSectorId, progress.unlockedLevel, progress.completedLevels]);
+    const targetLvl = focusIncomplete
+      ? lvls.find((l) => isLevelUnlocked(l, sec, progress.unlockedLevel) && (progress.completedLevels[l.id]?.stars ?? 0) < 3) ??
+        lvls[0]
+      : lvls.find((l) => isLevelUnlocked(l, sec, progress.unlockedLevel) && !(progress.completedLevels[l.id]?.stars)) ??
+        lvls[0];
+    if (targetLvl) {
+      setSelectedLevelId(targetLvl.id);
+      if (focusIncomplete) {
+        const idx = lvls.findIndex((l) => l.id === targetLvl.id);
+        const row = Math.max(0, Math.floor(idx / COLS));
+        const t = setTimeout(() => {
+          gridScrollRef.current?.scrollTo({ y: Math.max(0, row * ROW_HEIGHT - 24), animated: true });
+        }, 120);
+        return () => clearTimeout(t);
+      }
+    }
+  }, [visible, initialSectorId, focusIncomplete, progress.unlockedLevel, progress.completedLevels]);
 
   const activeSector = useMemo(
     () => ALL_SECTORS.find((s) => s.sector_id === selectedSectorId) ?? ALL_SECTORS[0],
@@ -176,6 +198,13 @@ export function SectorsModal({
   }, [progress.completedLevels]);
 
   const activeStats = sectorStats[activeSector.sector_id] ?? { earned: 0, max: 60, pct: 0, complete: false };
+  const activeSectorUnlocked = isSectorUnlocked(
+    activeSector,
+    progress.builtModuleIdsBySector,
+    progress.completedLevels
+  );
+  const prevSectorForLock = getPreviousSector(activeSector.sector_id);
+  const activePerk = getSectorPerk(activeSector.sector_id);
 
   const selectedLevel = useMemo(
     () => levels.find((l) => l.id === selectedLevelId) ?? levels[0],
@@ -187,7 +216,9 @@ export function SectorsModal({
   const handleTabPress = (sec: SectorConfig) => {
     audioService.play('button');
     setSelectedSectorId(sec.sector_id);
-    onSelectSector(sec.sector_id);
+    if (isSectorUnlocked(sec, progress.builtModuleIdsBySector, progress.completedLevels)) {
+      onSelectSector(sec.sector_id);
+    }
     const lvls = sectorLevels(sec);
     const frontier =
       lvls.find((l) => isLevelUnlocked(l, sec, progress.unlockedLevel) && !(progress.completedLevels[l.id]?.stars)) ??
@@ -223,6 +254,8 @@ export function SectorsModal({
     return f?.id ?? null;
   }, [levels, activeSector, progress.unlockedLevel, progress.completedLevels]);
 
+  if (!visible) return null;
+
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
@@ -252,6 +285,16 @@ export function SectorsModal({
               {ALL_SECTORS.map((sec) => {
                 const isSelected = sec.sector_id === activeSector.sector_id;
                 const st = sectorStats[sec.sector_id] ?? { pct: 0, complete: false };
+                const unlockedSec = isSectorUnlocked(
+                  sec,
+                  progress.builtModuleIdsBySector,
+                  progress.completedLevels
+                );
+                const secBuiltCount = progress.builtModuleIdsBySector[sec.sector_id]?.length ?? 0;
+                const secHubDone = secBuiltCount >= sec.modules.length;
+                const lastClaim = progress.lastSupplyClaimBySector?.[sec.sector_id] ?? 0;
+                const hasSupplyReady =
+                  secHubDone && (lastClaim <= 0 || Date.now() - lastClaim >= SUPPLY_DROP_INTERVAL_MS);
                 return (
                   <Pressable
                     key={sec.sector_id}
@@ -259,16 +302,28 @@ export function SectorsModal({
                     style={styles.tabOuter}
                   >
                     {isSelected && <View style={styles.activeTopDot} />}
-                    <View style={[styles.tabCard, isSelected && styles.tabCardActive]}>
+                    <View style={[styles.tabCard, isSelected && styles.tabCardActive, !unlockedSec && { opacity: 0.72 }]}>
                       <Image
                         source={sectorThumb(sec.sector_id)}
                         style={[
                           sec.sector_number >= 4 ? styles.tabArtCover : styles.tabArt,
-                          !isSelected && { opacity: 0.62 },
+                          (!isSelected || !unlockedSec) && { opacity: 0.55 },
                         ]}
                         resizeMode={sec.sector_number >= 4 ? 'cover' : 'contain'}
                       />
-                      {!isSelected && <View style={[StyleSheet.absoluteFill, styles.tabDimScrim]} pointerEvents="none" />}
+                      {(!isSelected || !unlockedSec) && (
+                        <View style={[StyleSheet.absoluteFill, styles.tabDimScrim]} pointerEvents="none" />
+                      )}
+                      {!unlockedSec && (
+                        <View style={styles.tabLockCorner}>
+                          <SpaceIcon name="lock" size={12} />
+                        </View>
+                      )}
+                      {unlockedSec && hasSupplyReady && (
+                        <View style={styles.tabSupplyDot}>
+                          <SpaceIcon name="coin" size={10} />
+                        </View>
+                      )}
                       <LinearGradient
                         colors={['rgba(6, 10, 18, 0)', 'rgba(6, 10, 18, 0.90)']}
                         style={styles.tabScrimGrad}
@@ -308,9 +363,9 @@ export function SectorsModal({
             <View style={styles.subHeaderWrap}>
               <View style={styles.subHeaderRow}>
                 <View style={styles.subLeft}>
-                  <View style={styles.subDot} />
+                  <View style={[styles.subDot, !activeSectorUnlocked && { backgroundColor: '#7D90AA' }]} />
                   <Text style={styles.subTitle} numberOfLines={1}>
-                    {activeSector.sector_name.toUpperCase()} • LEVELS {rangeStart}–{rangeEnd}
+                    {activeSector.sector_name.toUpperCase()} • {activePerk.label}
                   </Text>
                 </View>
                 <View style={styles.subRight}>
@@ -330,9 +385,29 @@ export function SectorsModal({
               </View>
             </View>
 
+            {/* Warp Gate Lock Banner when previous sector isn't 100% restored */}
+            {!activeSectorUnlocked && prevSectorForLock && (
+              <View style={styles.warpLockBanner}>
+                <SpaceIcon name="lock" size={14} />
+                <Text style={styles.warpLockText}>
+                  Restore {prevSectorForLock.sector_name} (100%) to unlock this Warp Gate
+                </Text>
+                <Pressable
+                  onPress={() => handleTabPress(prevSectorForLock)}
+                  style={styles.warpLockBtn}
+                >
+                  <Text style={styles.warpLockBtnText}>GO</Text>
+                </Pressable>
+              </View>
+            )}
+
             {/* Scrollable 4-Column Constellation Node Grid (Snake Path) */}
             <View style={styles.gridPanel}>
-              <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingVertical: 8 }}>
+              <ScrollView
+                ref={gridScrollRef}
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingVertical: 8 }}
+              >
                 <View
                   style={{ height: canvasH, width: '100%', position: 'relative' }}
                   onLayout={(e) => {
@@ -359,7 +434,7 @@ export function SectorsModal({
 
                   {/* Level Nodes */}
                   {nodePositions.map(({ lvl, cx, cy }) => {
-                    const unlocked = isLevelUnlocked(lvl, activeSector, progress.unlockedLevel);
+                    const unlocked = activeSectorUnlocked && isLevelUnlocked(lvl, activeSector, progress.unlockedLevel);
                     const earned = progress.completedLevels[lvl.id]?.stars ?? 0;
                     const isFrontier = lvl.id === frontierId;
                     const isSelected = selectedLevel?.id === lvl.id;
@@ -470,11 +545,16 @@ export function SectorsModal({
                   </View>
                 </View>
                 <Pressable
+                  disabled={!activeSectorUnlocked}
                   onPress={() => onLaunchLevel(selectedLevel.id, activeSector.sector_id)}
-                  style={({ pressed }) => [styles.playStripBtn, pressed && { opacity: 0.85, transform: [{ scale: 0.96 }] }]}
+                  style={({ pressed }) => [
+                    styles.playStripBtn,
+                    !activeSectorUnlocked && { opacity: 0.45, borderColor: 'rgba(148,174,206,0.4)' },
+                    pressed && activeSectorUnlocked && { opacity: 0.85, transform: [{ scale: 0.96 }] },
+                  ]}
                 >
-                  <Text style={styles.playStripText}>PLAY</Text>
-                  <SpaceIcon name="play" size={13} />
+                  <Text style={styles.playStripText}>{activeSectorUnlocked ? 'PLAY' : 'LOCKED'}</Text>
+                  <SpaceIcon name={activeSectorUnlocked ? 'play' : 'lock'} size={13} />
                 </Pressable>
               </View>
             )}
@@ -887,5 +967,62 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '800',
     letterSpacing: 0.9,
+  },
+  tabLockCorner: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: 'rgba(8, 12, 22, 0.82)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 174, 206, 0.4)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 3,
+  },
+  tabSupplyDot: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    width: 19,
+    height: 19,
+    borderRadius: 10,
+    backgroundColor: 'rgba(46, 33, 14, 0.92)',
+    borderWidth: 1,
+    borderColor: '#F2C561',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 3,
+  },
+  warpLockBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: 'rgba(30, 22, 14, 0.90)',
+    borderWidth: 1,
+    borderColor: 'rgba(242, 197, 97, 0.5)',
+  },
+  warpLockText: {
+    flex: 1,
+    color: '#FFE49C',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  warpLockBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    backgroundColor: '#F2C561',
+  },
+  warpLockBtnText: {
+    color: '#141008',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.6,
   },
 });

@@ -1,6 +1,15 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BoosterId, PlayerProgress } from '../types/game';
-import { SectorCompletionReward, rewardBoostersMap } from '../data/sectors';
+import {
+  ActiveSectorBuffs,
+  computeActiveSectorBuffs,
+  getRestorationProgress,
+  getSectorById,
+  getSectorPerk,
+  rewardBoostersMap,
+  SectorCompletionReward,
+  SUPPLY_DROP_INTERVAL_MS,
+} from '../data/sectors';
 import {
   BOOSTER_COSTS,
   EXTRA_MOVES_COST,
@@ -19,7 +28,21 @@ interface ProgressContextValue {
   loaded: boolean;
   nextLifeSeconds: number;
   canClaimDaily: boolean;
-  completeLevel: (levelId: number, stars: number, score: number, coinsEarned: number, bonusCoins: number) => number;
+  buffs: ActiveSectorBuffs;
+  getBoosterCost: (id: BoosterId) => number;
+  getSupplyDropRemainingMs: (sectorId: string) => number;
+  claimSupplyDrop: (sectorId: string) => number;
+  completeTransit: (
+    transitId: string,
+    toSectorId: string,
+    coinsEarned: number,
+    collectedOrb: boolean,
+    orbBoosterId: BoosterId,
+    replayCoinCap: number,
+    fallbackCoins: number,
+    skipped: boolean
+  ) => { awardedCoins: number; grantedOrb: boolean };
+  completeLevel: (levelId: number, stars: number, score: number, coinsEarned: number, bonusCoins: number) => { deltaStars: number; finalCoins: number };
   setActiveSector: (sectorId: string) => void;
   buildModule: (moduleId: string, starCost: number, sectorId?: string) => boolean;
   claimSectorReward: (reward: SectorCompletionReward, sectorId?: string) => boolean;
@@ -70,15 +93,106 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [commit]);
 
+  const buffs = useMemo(
+    () => computeActiveSectorBuffs(progress.builtModuleIdsBySector),
+    [progress.builtModuleIdsBySector]
+  );
+
+  const getBoosterCost = useCallback(
+    (id: BoosterId): number => {
+      const base = BOOSTER_COSTS[id];
+      const disc = computeActiveSectorBuffs(progressRef.current.builtModuleIdsBySector).boosterDiscountMult;
+      return Math.max(20, Math.round((base * disc) / 5) * 5);
+    },
+    []
+  );
+
+  const getSupplyDropRemainingMs = useCallback((sectorId: string): number => {
+    const p = progressRef.current;
+    const sec = getSectorById(sectorId);
+    const built = p.builtModuleIdsBySector[sectorId] ?? [];
+    if (!getRestorationProgress(sec, built).complete) return Infinity;
+    const last = p.lastSupplyClaimBySector?.[sectorId] ?? 0;
+    if (last <= 0) return 0; // Ready immediately after finishing sector!
+    return Math.max(0, last + SUPPLY_DROP_INTERVAL_MS - Date.now());
+  }, []);
+
+  const claimSupplyDrop = useCallback(
+    (sectorId: string): number => {
+      const prev = progressRef.current;
+      const sec = getSectorById(sectorId);
+      const built = prev.builtModuleIdsBySector[sectorId] ?? [];
+      if (!getRestorationProgress(sec, built).complete) return 0;
+      const last = prev.lastSupplyClaimBySector?.[sectorId] ?? 0;
+      const now = Date.now();
+      if (last > 0 && now - last < SUPPLY_DROP_INTERVAL_MS) return 0;
+      const amount = getSectorPerk(sectorId).supplyCoins;
+      commit({
+        ...prev,
+        coins: prev.coins + amount,
+        lastSupplyClaimBySector: {
+          ...(prev.lastSupplyClaimBySector ?? {}),
+          [sectorId]: now,
+        },
+      });
+      return amount;
+    },
+    [commit]
+  );
+
+  const completeTransit = useCallback(
+    (
+      transitId: string,
+      toSectorId: string,
+      coinsEarned: number,
+      collectedOrb: boolean,
+      orbBoosterId: BoosterId,
+      replayCoinCap: number,
+      fallbackCoins: number,
+      skipped: boolean
+    ): { awardedCoins: number; grantedOrb: boolean } => {
+      const prev = progressRef.current;
+      const isReplay = Boolean(prev.completedTransits?.[transitId]);
+      const baseCoins = skipped ? Math.max(fallbackCoins, coinsEarned) : coinsEarned;
+      const awardedCoins = isReplay ? Math.min(replayCoinCap, baseCoins) : baseCoins;
+      const grantedOrb = !isReplay && collectedOrb;
+      commit({
+        ...prev,
+        coins: prev.coins + awardedCoins,
+        activeSectorId: toSectorId,
+        completedTransits: {
+          ...(prev.completedTransits ?? {}),
+          [transitId]: true,
+        },
+        boosters: grantedOrb
+          ? {
+              ...prev.boosters,
+              [orbBoosterId]: prev.boosters[orbBoosterId] + 1,
+            }
+          : prev.boosters,
+      });
+      return { awardedCoins, grantedOrb };
+    },
+    [commit]
+  );
+
   const completeLevel = useCallback(
-    (levelId: number, stars: number, score: number, coinsEarned: number, bonusCoins: number): number => {
+    (
+      levelId: number,
+      stars: number,
+      score: number,
+      coinsEarned: number,
+      bonusCoins: number
+    ): { deltaStars: number; finalCoins: number } => {
       const prev = progressRef.current;
       const existing = prev.completedLevels[levelId];
       const prevBest = existing?.stars ?? 0;
       const deltaStars = Math.max(0, stars - prevBest);
+      const activeBuffs = computeActiveSectorBuffs(prev.builtModuleIdsBySector);
+      const finalCoins = Math.round(coinsEarned * activeBuffs.coinMult);
       commit({
         ...prev,
-        coins: prev.coins + coinsEarned + bonusCoins,
+        coins: prev.coins + finalCoins + bonusCoins,
         availableStars: prev.availableStars + deltaStars,
         unlockedLevel:
           levelId <= 120
@@ -92,7 +206,7 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
           },
         },
       });
-      return deltaStars;
+      return { deltaStars, finalCoins };
     },
     [commit]
   );
@@ -115,9 +229,13 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
       if (prev.availableStars < starCost) return false;
       const nextBuilt = [...currentBuilt, moduleId];
       const nextBySector = { ...prev.builtModuleIdsBySector, [targetSector]: nextBuilt };
+      const nextBuffs = computeActiveSectorBuffs(nextBySector);
+      const upgradedMax = nextBuffs.maxLives > prev.maxLives;
       commit({
         ...prev,
         availableStars: prev.availableStars - starCost,
+        maxLives: nextBuffs.maxLives,
+        lives: upgradedMax ? Math.min(nextBuffs.maxLives, prev.lives + 1) : prev.lives,
         builtModuleIdsBySector: nextBySector,
         builtModuleIds: targetSector === 'solar_galaxy' ? nextBuilt : prev.builtModuleIds,
       });
@@ -179,7 +297,7 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
   const buyBooster = useCallback(
     (id: BoosterId): boolean => {
       const prev = progressRef.current;
-      const cost = BOOSTER_COSTS[id];
+      const cost = getBoosterCost(id);
       if (prev.coins < cost) return false;
       commit({
         ...prev,
@@ -191,7 +309,7 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
       });
       return true;
     },
-    [commit]
+    [commit, getBoosterCost]
   );
 
   const spendCoinsForMoves = useCallback((): boolean => {
@@ -244,6 +362,11 @@ export function ProgressProvider({ children }: { children: React.ReactNode }) {
         loaded,
         nextLifeSeconds,
         canClaimDaily,
+        buffs,
+        getBoosterCost,
+        getSupplyDropRemainingMs,
+        claimSupplyDrop,
+        completeTransit,
         completeLevel,
         setActiveSector,
         buildModule,

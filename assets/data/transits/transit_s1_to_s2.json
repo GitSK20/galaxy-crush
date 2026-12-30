@@ -1,0 +1,57 @@
+{
+  "transit_id": "transit_s1_to_s2",
+  "from_sector_id": "solar_galaxy",
+  "to_sector_id": "event_horizon",
+  "route_label": "S1 → S2",
+  "undock_badge": "TRANSIT CRAFT UNDOCKED",
+  "gravity_badge": "GRAVITY WELL",
+  "target_label": "EVENT HORIZON • LV. 21",
+  "duration_s": 16.0,
+  "fallback_coins": 100,
+  "replay_coin_cap": 150,
+  "orb_booster_id": "ion_hammer",
+  "nozzles": {
+    "left_xy": [0.648, 0.670],
+    "right_xy": [0.768, 0.624],
+    "angle_deg": 40
+  },
+  "phases": {
+    "ignite_undock": [0.0, 2.0],
+    "sky_cruise": [2.0, 11.0],
+    "gravity_bend": [11.0, 14.0],
+    "arrive_s2": [14.0, 16.0]
+  },
+  "spawns": [
+    { "type": "coin", "t_hit": 2.9, "lane": -0.30, "y": -0.05, "value": 10 },
+    { "type": "coin", "t_hit": 3.25, "lane": -0.18, "y": -0.03, "value": 10 },
+    { "type": "coin", "t_hit": 3.6, "lane": -0.04, "y": -0.02, "value": 10 },
+    { "type": "coin", "t_hit": 3.95, "lane": 0.10, "y": -0.03, "value": 10 },
+
+    { "type": "boost_ring", "t_hit": 4.45, "lane": 0.18, "y": -0.04, "value": 25 },
+
+    { "type": "asteroid_shard", "t_hit": 5.3, "lane": -0.34, "y": -0.06, "value": 0 },
+
+    { "type": "coin", "t_hit": 5.9, "lane": 0.30, "y": -0.05, "value": 10 },
+    { "type": "coin", "t_hit": 6.25, "lane": 0.16, "y": -0.03, "value": 10 },
+    { "type": "coin", "t_hit": 6.6, "lane": 0.0, "y": -0.02, "value": 10 },
+    { "type": "coin", "t_hit": 6.95, "lane": -0.18, "y": -0.03, "value": 10 },
+
+    { "type": "booster_orb", "t_hit": 7.55, "lane": -0.22, "y": -0.03, "value": 0 },
+
+    { "type": "asteroid_shard", "t_hit": 8.2, "lane": 0.32, "y": -0.05, "value": 0 },
+
+    { "type": "boost_ring", "t_hit": 8.95, "lane": -0.12, "y": -0.04, "value": 25 },
+
+    { "type": "coin", "t_hit": 9.55, "lane": 0.0, "y": -0.03, "value": 10 },
+    { "type": "coin", "t_hit": 9.9, "lane": 0.16, "y": -0.04, "value": 10 },
+    { "type": "coin", "t_hit": 10.25, "lane": 0.28, "y": -0.05, "value": 10 },
+
+    { "type": "asteroid_shard", "t_hit": 10.75, "lane": -0.26, "y": -0.05, "value": 0 },
+
+    { "type": "coin", "t_hit": 11.4, "lane": -0.08, "y": -0.06, "value": 15 },
+    { "type": "coin", "t_hit": 11.8, "lane": -0.04, "y": -0.07, "value": 15 },
+    { "type": "coin", "t_hit": 12.2, "lane": 0.0, "y": -0.08, "value": 15 },
+
+    { "type": "arrival_beacon", "t_hit": 13.55, "lane": 0.0, "y": -0.10, "value": 50 }
+  ]
+}

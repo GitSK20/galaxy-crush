@@ -6,7 +6,6 @@ import {
   Circle,
   Group,
   Image as SkiaImage,
-  Skia,
   useImage,
 } from '@shopify/react-native-skia';
 import Animated, {
@@ -31,10 +30,7 @@ import { Starfield3D } from '../Spaceflight/Starfield3D';
 import { ThrusterExhaust } from '../Spaceflight/ThrusterExhaust';
 import { audioService } from '../../services/audioService';
 import { COLORS, RADII } from '../../theme';
-
-const IMG_W = 1125;
-const IMG_H = 2000;
-const IMG_ASPECT = IMG_W / IMG_H;
+import { buildContainTransform, buildModulePaths, isPointInModule } from './hubGeometry';
 
 interface Props {
   sector: SectorConfig;
@@ -48,6 +44,7 @@ interface Props {
   active: boolean;
   arrivalKey?: number;
   onBuildPress: (mod: SectorModuleConfig) => void;
+  onInsufficientStars?: (mod: SectorModuleConfig) => void;
 }
 
 const SPARK_POOL = Array.from({ length: 18 }, (_, i) => ({
@@ -56,31 +53,6 @@ const SPARK_POOL = Array.from({ length: 18 }, (_, i) => ({
   size: 2.2 + (i % 3) * 1.4,
   alt: i % 2 === 0,
 }));
-
-function buildContainTransform(viewW: number, viewH: number) {
-  const viewAspect = viewW / Math.max(1, viewH);
-  let drawW = viewW;
-  let drawH = viewH;
-  if (viewAspect > IMG_ASPECT) {
-    drawH = viewH;
-    drawW = viewH * IMG_ASPECT;
-  } else {
-    drawW = viewW;
-    drawH = viewW / IMG_ASPECT;
-  }
-  return { drawW, drawH, offsetX: (viewW - drawW) / 2, offsetY: (viewH - drawH) / 2 };
-}
-
-function pointInPoly(px: number, py: number, poly: Array<[number, number]>): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
-    const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
 
 /**
  * Data-driven shared 4-layer parallax & 3D spaceflight viewport for split-asset sectors
@@ -108,6 +80,7 @@ export function SectorSplitParallax({
   active,
   arrivalKey = 0,
   onBuildPress,
+  onInsufficientStars,
 }: Props) {
   const { width: W, height: H } = useWindowDimensions();
   const motion = getSectorMotion(sector);
@@ -135,9 +108,9 @@ export function SectorSplitParallax({
   const rollAmp = motion.station_roll_deg ?? SPACEFLIGHT_CONFIG.STATION_BANK_DEG;
   const debrisIntervalS = sector.motion_profile?.foreground_debris_interval_s;
 
-  const layer2Img = useImage(assets.layer2Bg ?? assets.fullRestored);
-  const stationWireImg = useImage(assets.layer3Wireframe ?? assets.baseWireframe);
-  const stationRestImg = useImage(assets.layer3Restored ?? assets.fullRestored);
+  const layer2Img = useImage(assets.layer2Bg ?? null);
+  const stationWireImg = useImage(assets.layer3Wireframe ?? null);
+  const stationRestImg = useImage(assets.layer3Restored ?? null);
 
   const { drawW, drawH, offsetX, offsetY } = useMemo(() => buildContainTransform(W, H), [W, H]);
   const approachScale = useMemo(
@@ -250,7 +223,7 @@ export function SectorSplitParallax({
   const handleTapCheck = (locationX: number, locationY: number, curPanX: number, curPanY: number) => {
     const nx = (locationX - curPanX - offsetX) / drawW;
     const ny = (locationY - curPanY - offsetY) / drawH;
-    const hit = sector.modules.find((m) => builtSet.has(m.id) && pointInPoly(nx, ny, m.mask_polygon));
+    const hit = sector.modules.find((m) => builtSet.has(m.id) && isPointInModule(nx, ny, m));
     if (hit) {
       setTooltipMod(hit);
       if (tooltipTimer.current) clearTimeout(tooltipTimer.current);
@@ -262,13 +235,19 @@ export function SectorSplitParallax({
 
   const { panX, panY, panHandlers } = useHubPan(64, 64, sector.sector_id, handleTapCheck);
 
+  const l2Scale = Math.max(1.06, motion.layer2_overscan * 0.98) * Math.min(1.10, approachScale);
+  const l2MarginX = Math.max(0, (drawW * (l2Scale - 1)) / 2 - 2);
+  const l2MarginY = Math.max(0, (drawH * (l2Scale - 1)) / 2 - 2);
+
   const l2Style = useAnimatedStyle(() => {
     const a = driftPhase.value * Math.PI * 2;
+    const rawX = tiltX.value * (bgShift * 0.5) + Math.sin(a) * 5 + panX.value * 0.55;
+    const rawY = tiltY.value * (bgShift * 0.5) + Math.cos(a) * 3 + panY.value * 0.55;
     return {
       transform: [
-        { translateX: tiltX.value * (bgShift * 0.5) + Math.sin(a) * 5 + panX.value * 0.55 },
-        { translateY: tiltY.value * (bgShift * 0.5) + Math.cos(a) * 3 + panY.value * 0.55 },
-        { scale: Math.max(1.06, motion.layer2_overscan * 0.98) * Math.min(1.10, approachScale) },
+        { translateX: Math.max(-l2MarginX, Math.min(l2MarginX, rawX)) },
+        { translateY: Math.max(-l2MarginY, Math.min(l2MarginY, rawY)) },
+        { scale: l2Scale },
       ],
     };
   });
@@ -318,27 +297,19 @@ export function SectorSplitParallax({
     offsetY + ny * drawH,
   ];
 
-  const modulePaths = useMemo(() => {
-    const out: Record<string, ReturnType<typeof Skia.Path.MakeFromSVGString>> = {};
-    for (const m of sector.modules) {
-      const cmds = m.mask_polygon.map(([nx, ny], idx) => {
-        const sx = (offsetX + nx * drawW).toFixed(2);
-        const sy = (offsetY + ny * drawH).toFixed(2);
-        return `${idx === 0 ? 'M' : 'L'} ${sx} ${sy}`;
-      });
-      cmds.push('Z');
-      out[m.id] = Skia.Path.MakeFromSVGString(cmds.join(' '));
-    }
-    return out;
-  }, [sector.modules, drawW, drawH, offsetX, offsetY]);
+  const modulePaths = useMemo(
+    () => buildModulePaths(sector.modules, drawW, drawH, offsetX, offsetY),
+    [sector.modules, drawW, drawH, offsetX, offsetY]
+  );
 
   const affordable = nextModule ? availableStars >= nextModule.star_cost : false;
   const chipPos = useMemo(() => {
     if (!nextModule) return null;
     const [ax, ay] = mapPt(nextModule.anchor_xy[0], nextModule.anchor_xy[1]);
+    const isHabitat = nextModule.id === 'habitat_array';
     return {
-      left: Math.max(18, Math.min(W - 196, ax - 88)),
-      top: Math.max(120, Math.min(H - 220, ay + 24)),
+      left: Math.max(18, Math.min(W - 196, ax - 88 + (isHabitat ? 16 : 0))),
+      top: Math.max(120, Math.min(H - 220, ay + (isHabitat ? 42 : 24))),
     };
   }, [nextModule, W, H, drawW, drawH, offsetX, offsetY]);
 
@@ -346,14 +317,23 @@ export function SectorSplitParallax({
   const showingArrival = arrivalProg < 0.99 && !reducedMotion;
 
   const chipBorder =
-    mode === 'upward_ember_surge' ? '#FF9A3C' : mode === 'vortex_pull_warp' ? '#FFD27D' : '#7AD8FF';
+    mode === 'upward_ember_surge'
+      ? '#FF9A3C'
+      : mode === 'vortex_pull_warp'
+      ? '#FFD27D'
+      : mode === 'outward'
+      ? '#F2C15A'
+      : '#7AD8FF';
   const chipBg =
     mode === 'upward_ember_surge'
       ? 'rgba(46, 22, 10, 0.92)'
       : mode === 'vortex_pull_warp'
       ? 'rgba(18, 28, 48, 0.92)'
+      : mode === 'outward'
+      ? 'rgba(42, 32, 16, 0.92)'
       : 'rgba(12, 32, 48, 0.92)';
-  const chipTextColor = mode === 'upward_ember_surge' ? '#FFD9A8' : '#DDF6FF';
+  const chipTextColor =
+    mode === 'upward_ember_surge' ? '#FFD9A8' : mode === 'outward' ? '#FFE394' : '#DDF6FF';
 
   return (
     <View style={[StyleSheet.absoluteFill, { opacity: crossFadeOp, backgroundColor: '#03060E' }]}>
@@ -372,29 +352,31 @@ export function SectorSplitParallax({
           )}
         </Canvas>
 
-        {/* Per-sector planetary/wormhole ambient glow pulse */}
-        <Animated.View
-          style={[
-            {
-              position: 'absolute',
-              left: focusX - drawW * 0.25,
-              top: focusY - drawW * 0.25,
-              width: drawW * 0.5,
-              height: drawW * 0.5,
-              borderRadius: drawW * 0.25,
-              borderWidth: mode === 'vortex_pull_warp' ? 3 : 2,
-              borderColor: mode === 'upward_ember_surge' ? 'rgba(255, 118, 44, 0.55)' : mode === 'vortex_pull_warp' ? 'rgba(139, 233, 255, 0.62)' : 'rgba(170, 232, 255, 0.42)',
-              borderTopColor: mode === 'vortex_pull_warp' ? 'rgba(255, 210, 125, 0.78)' : undefined,
-              backgroundColor:
-                mode === 'upward_ember_surge'
-                  ? 'rgba(255, 96, 24, 0.14)'
-                  : mode === 'vortex_pull_warp'
-                  ? 'rgba(110, 210, 255, 0.08)'
-                  : 'rgba(140, 220, 255, 0.06)',
-            },
-            landmarkHaloStyle,
-          ]}
-        />
+        {/* Per-sector planetary/wormhole ambient glow pulse (skip halo ring on forward_cruise gas giant) */}
+        {mode !== 'outward' && (
+          <Animated.View
+            style={[
+              {
+                position: 'absolute',
+                left: focusX - drawW * 0.25,
+                top: focusY - drawW * 0.25,
+                width: drawW * 0.5,
+                height: drawW * 0.5,
+                borderRadius: drawW * 0.25,
+                borderWidth: mode === 'vortex_pull_warp' ? 3 : 2,
+                borderColor: mode === 'upward_ember_surge' ? 'rgba(255, 118, 44, 0.55)' : mode === 'vortex_pull_warp' ? 'rgba(139, 233, 255, 0.62)' : 'rgba(170, 232, 255, 0.42)',
+                borderTopColor: mode === 'vortex_pull_warp' ? 'rgba(255, 210, 125, 0.78)' : undefined,
+                backgroundColor:
+                  mode === 'upward_ember_surge'
+                    ? 'rgba(255, 96, 24, 0.14)'
+                    : mode === 'vortex_pull_warp'
+                    ? 'rgba(110, 210, 255, 0.08)'
+                    : 'rgba(140, 220, 255, 0.06)',
+              },
+              landmarkHaloStyle,
+            ]}
+          />
+        )}
       </Animated.View>
 
       {/* b. Moving 3D Z-depth starfield (140–150 pooled streaks, alpha 0.45–0.90) */}
@@ -414,6 +396,7 @@ export function SectorSplitParallax({
           accentEmber={accentEmber}
           emberCount={mode === 'vortex_pull_warp' ? 20 : mode === 'upward_ember_surge' ? 22 : 0}
           showForegroundDebris={false}
+          attenuateHudBands
           active={active}
           reducedMotion={reducedMotion}
         />
@@ -568,6 +551,7 @@ export function SectorSplitParallax({
           accentEmber={accentEmber}
           debrisIntervalS={debrisIntervalS}
           showForegroundDebris
+          attenuateHudBands
           active={active}
           reducedMotion={reducedMotion}
         />
@@ -613,7 +597,13 @@ export function SectorSplitParallax({
           style={[styles.chipAnchor, chipPos, affordable && running ? chipPulseStyle : undefined]}
         >
           <Pressable
-            onPress={() => onBuildPress(nextModule)}
+            onPress={() => {
+              if (!affordable && onInsufficientStars) {
+                onInsufficientStars(nextModule);
+              } else {
+                onBuildPress(nextModule);
+              }
+            }}
             style={({ pressed }) => [
               styles.chip,
               affordable

@@ -2,7 +2,24 @@
   "sector_id": "solar_galaxy",
   "sector_name": "Solar Galaxy",
   "sector_number": 1,
+  "level_range": [1, 20],
   "total_stars_required": 27,
+  "motion_profile": {
+    "radial_mode": "forward_cruise",
+    "vanishing_point_xy": [0.50, 0.48],
+    "particle_tint": ["#FFFFFF", "#FFE8B6", "#9CE9FF"],
+    "star_count": 140,
+    "star_alpha_hub": [0.45, 0.90],
+    "star_alpha_grid": [0.15, 0.25],
+    "foreground_debris_interval_s": [2.0, 4.0],
+    "station_drift_px": 14,
+    "station_roll_deg": 1.8,
+    "backdrop_parallax_px": 14,
+    "station_parallax_px": 35,
+    "foreground_parallax_px": 70,
+    "backdrop_overscan": 1.14,
+    "approach_scale_range": [1.00, 1.15]
+  },
   "completion_reward": {
     "coins": 500,
     "ion_thruster": 2,
@@ -14,14 +31,9 @@
       "label": "POWER CORE",
       "description": "Primary junction reactor powering the observatory spine.",
       "star_cost": 3,
-      "anchor_xy": [0.50, 0.505],
-      "mask_polygon": [
-        [0.445, 0.455],
-        [0.57, 0.455],
-        [0.57, 0.548],
-        [0.46, 0.548],
-        [0.445, 0.505]
-      ],
+      "anchor_xy": [0.50, 0.48],
+      "mask_rects": [[0.43, 0.43, 0.57, 0.54]],
+      "mask_polygon": [[0.43, 0.43], [0.57, 0.43], [0.57, 0.54], [0.43, 0.54]],
       "blueprint_sprite": null,
       "restored_sprite": null
     },
@@ -30,13 +42,9 @@
       "label": "COMM DISH",
       "description": "High-gain parabolic relay beaming telemetry to Earth.",
       "star_cost": 4,
-      "anchor_xy": [0.495, 0.43],
-      "mask_polygon": [
-        [0.435, 0.395],
-        [0.56, 0.395],
-        [0.56, 0.462],
-        [0.435, 0.462]
-      ],
+      "anchor_xy": [0.50, 0.41],
+      "mask_rects": [[0.43, 0.36, 0.56, 0.46]],
+      "mask_polygon": [[0.43, 0.36], [0.56, 0.36], [0.56, 0.46], [0.43, 0.46]],
       "blueprint_sprite": null,
       "restored_sprite": null
     },
@@ -45,14 +53,9 @@
       "label": "LEFT SOLAR WING",
       "description": "Port-side photovoltaic arrays and stabilizer truss.",
       "star_cost": 4,
-      "anchor_xy": [0.24, 0.44],
-      "mask_polygon": [
-        [0.005, 0.365],
-        [0.445, 0.365],
-        [0.445, 0.47],
-        [0.32, 0.475],
-        [0.005, 0.505]
-      ],
+      "anchor_xy": [0.27, 0.43],
+      "mask_rects": [[0.02, 0.35, 0.45, 0.49]],
+      "mask_polygon": [[0.02, 0.35], [0.45, 0.35], [0.45, 0.49], [0.02, 0.49]],
       "blueprint_sprite": null,
       "restored_sprite": null
     },
@@ -61,14 +64,9 @@
       "label": "SENSOR POD",
       "description": "Gold-foil spectrometers and deep-field calibration dishes.",
       "star_cost": 5,
-      "anchor_xy": [0.30, 0.575],
-      "mask_polygon": [
-        [0.145, 0.475],
-        [0.455, 0.475],
-        [0.455, 0.575],
-        [0.37, 0.65],
-        [0.145, 0.648]
-      ],
+      "anchor_xy": [0.27, 0.55],
+      "mask_rects": [[0.14, 0.46, 0.48, 0.65]],
+      "mask_polygon": [[0.14, 0.46], [0.48, 0.46], [0.48, 0.65], [0.14, 0.65]],
       "blueprint_sprite": null,
       "restored_sprite": null
     },
@@ -77,14 +75,12 @@
       "label": "HABITAT & ARRAY",
       "description": "Pressurized crew habitat and starboard solar collectors.",
       "star_cost": 5,
-      "anchor_xy": [0.73, 0.52],
-      "mask_polygon": [
-        [0.54, 0.365],
-        [0.995, 0.365],
-        [0.995, 0.66],
-        [0.58, 0.66],
-        [0.54, 0.54]
+      "anchor_xy": [0.76, 0.54],
+      "mask_rects": [
+        [0.54, 0.46, 0.99, 0.67],
+        [0.52, 0.35, 0.90, 0.47]
       ],
+      "mask_polygon": [[0.54, 0.46], [0.99, 0.46], [0.99, 0.67], [0.54, 0.67]],
       "blueprint_sprite": null,
       "restored_sprite": null
     },
@@ -93,14 +89,9 @@
       "label": "TELESCOPE OPTICS",
       "description": "Nadir deep-space optical barrel and thermal radiators.",
       "star_cost": 6,
-      "anchor_xy": [0.49, 0.615],
-      "mask_polygon": [
-        [0.425, 0.54],
-        [0.615, 0.54],
-        [0.615, 0.685],
-        [0.365, 0.685],
-        [0.365, 0.61]
-      ],
+      "anchor_xy": [0.50, 0.60],
+      "mask_rects": [[0.38, 0.51, 0.62, 0.67]],
+      "mask_polygon": [[0.38, 0.51], [0.62, 0.51], [0.62, 0.67], [0.38, 0.67]],
       "blueprint_sprite": null,
       "restored_sprite": null
     }

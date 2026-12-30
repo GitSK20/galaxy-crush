@@ -25,6 +25,7 @@ interface Props {
   emberCount?: number;
   debrisIntervalS?: [number, number];
   showForegroundDebris?: boolean;
+  attenuateHudBands?: boolean;
   dimRect?: DimRect | null; // dims streaks strictly inside 8x8 Match-3 board rect
   active: boolean;
   reducedMotion: boolean;
@@ -70,14 +71,26 @@ function makeRng(seed: number) {
   };
 }
 
-function createStarPool(count: number, seed: number): Star3D[] {
+function createStarPool(count: number, seed: number, radial = false): Star3D[] {
   const rand = makeRng(seed);
   const out: Star3D[] = [];
   for (let i = 0; i < count; i++) {
-    const z = 0.14 + rand() * 1.55;
+    const z = 0.16 + rand() * 1.5;
+    let x: number;
+    let y: number;
+    if (radial) {
+      // Uniform 360° angular distribution so forward-cruise streaks fan radially from the core
+      const angle = rand() * Math.PI * 2;
+      const rad = 0.14 + Math.pow(rand(), 0.72) * 1.12;
+      x = Math.cos(angle) * rad;
+      y = Math.sin(angle) * rad;
+    } else {
+      x = (rand() - 0.5) * 2.1;
+      y = (rand() - 0.5) * 2.6;
+    }
     out.push({
-      x: (rand() - 0.5) * 2.1,
-      y: (rand() - 0.5) * 2.6,
+      x,
+      y,
       z,
       prevZ: z + 0.04,
       tier: (i % 3) as 0 | 1 | 2,
@@ -132,6 +145,7 @@ export function Starfield3D({
   emberCount = 0,
   debrisIntervalS,
   showForegroundDebris = true,
+  attenuateHudBands = false,
   dimRect = null,
   active,
   reducedMotion,
@@ -146,7 +160,7 @@ export function Starfield3D({
   const rngRef = useRef(makeRng(9421));
 
   if (!starsRef.current || starsRef.current.length !== starCount) {
-    starsRef.current = createStarPool(starCount, mode === 'orbital_inward' ? 5173 : 3319);
+    starsRef.current = createStarPool(starCount, mode === 'orbital_inward' ? 5173 : 3319, mode === 'outward');
   }
   if (!embersRef.current || embersRef.current.length !== emberCount) {
     embersRef.current = emberCount > 0 ? createEmberPool(emberCount, 8117) : [];
@@ -156,6 +170,8 @@ export function Starfield3D({
       { x: 0, y: 0, vx: 0, vy: 0, len: 64, thickness: 1.8, alpha: 0.48, active: false, cooldown: 0.9, color: '#DCEBFF' },
       { x: 0, y: 0, vx: 0, vy: 0, len: 88, thickness: 2.3, alpha: 0.36, active: false, cooldown: 2.4, color: accentEmber },
     ];
+  } else {
+    debrisRef.current[1].color = accentEmber;
   }
 
   useEffect(() => {
@@ -238,8 +254,15 @@ export function Starfield3D({
         const sy = height * vanishY + (st.y / Math.max(0.05, st.z)) * projScale;
 
         if (st.z <= 0.055 || sx < -halfW || sx > width + halfW || sy < -height * 0.45 || sy > height * 1.45) {
-          st.x = (rng() - 0.5) * (mode === 'orbital_inward' ? 2.5 : 2.1);
-          st.y = (rng() - 0.5) * 2.5;
+          if (mode === 'outward') {
+            const angle = rng() * Math.PI * 2;
+            const rad = 0.14 + Math.pow(rng(), 0.75) * 1.05;
+            st.x = Math.cos(angle) * rad;
+            st.y = Math.sin(angle) * rad;
+          } else {
+            st.x = (rng() - 0.5) * (mode === 'orbital_inward' ? 2.5 : 2.1);
+            st.y = (rng() - 0.5) * 2.5;
+          }
           st.z = 1.35 + rng() * 0.65;
           st.prevZ = st.z + 0.03;
         }
@@ -325,7 +348,8 @@ export function Starfield3D({
       if (x1 < -30 || x1 > width + 30 || y1 < -30 || y1 > height + 30) continue;
 
       const seg = `M ${x0.toFixed(1)} ${y0.toFixed(1)} L ${x1.toFixed(1)} ${y1.toFixed(1)}`;
-      if (inDimRect(x1, y1, dimRect)) {
+      const inHudBand = attenuateHudBands && (y1 < height * 0.15 || y1 > height * 0.80);
+      if (inDimRect(x1, y1, dimRect) || inHudBand) {
         dimmed.push(seg);
       } else if (st.z > 1.0) {
         farWhite.push(seg);
@@ -361,7 +385,7 @@ export function Starfield3D({
       dimmed: dimmed.length ? Skia.Path.MakeFromSVGString(dimmed.join(' ')) : null,
       debrisCmds,
     };
-  }, [tick, width, height, mode, jetAngleDeg, vanishX, vanishY, dimRect, showForegroundDebris]);
+  }, [tick, width, height, mode, jetAngleDeg, vanishX, vanishY, dimRect, showForegroundDebris, attenuateHudBands]);
 
   if (width <= 0 || height <= 0) return null;
 
@@ -381,6 +405,7 @@ export function Starfield3D({
           strokeCap="round"
           strokeWidth={1.3}
           color="#E4F2FF"
+          blendMode={mode === 'outward' ? 'plus' : 'srcOver'}
           opacity={SPACEFLIGHT_CONFIG.STAR_ALPHA_MIN + 0.14}
         />
       )}
@@ -393,6 +418,7 @@ export function Starfield3D({
           strokeCap="round"
           strokeWidth={1.75}
           color={tintPrimary}
+          blendMode={mode === 'outward' ? 'plus' : 'srcOver'}
           opacity={0.72}
         />
       )}
@@ -405,6 +431,7 @@ export function Starfield3D({
           strokeCap="round"
           strokeWidth={2.2}
           color="#FFFFFF"
+          blendMode={mode === 'outward' ? 'plus' : 'srcOver'}
           opacity={SPACEFLIGHT_CONFIG.STAR_ALPHA_MAX}
         />
       )}
@@ -415,6 +442,7 @@ export function Starfield3D({
           strokeCap="round"
           strokeWidth={2.0}
           color={tintSecondary}
+          blendMode={mode === 'outward' ? 'plus' : 'srcOver'}
           opacity={0.82}
         />
       )}

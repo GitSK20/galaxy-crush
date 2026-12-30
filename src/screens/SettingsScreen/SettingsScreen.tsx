@@ -71,6 +71,11 @@ export function SettingsScreen({ navigation }: Props) {
           <SettingRow
             icon="star"
             label="Reduced Motion"
+            subtitle={
+              progress.settings.reducedMotion
+                ? 'ON — Calmer hub & quick sector skip'
+                : 'OFF — Full spaceflight & Sky Transit flight'
+            }
             value={progress.settings.reducedMotion}
             onChange={(v) => updateSettings({ reducedMotion: v })}
             last
@@ -96,12 +101,14 @@ export function SettingsScreen({ navigation }: Props) {
 function SettingRow({
   icon,
   label,
+  subtitle,
   value,
   onChange,
   last = false,
 }: {
   icon: SpaceIconName;
   label: string;
+  subtitle?: string;
   value: boolean;
   onChange: (next: boolean) => void;
   last?: boolean;
@@ -110,7 +117,10 @@ function SettingRow({
     <View style={[styles.row, last && { borderBottomWidth: 0 }]}>
       <View style={styles.rowLeft}>
         <SpaceIcon name={icon} size={26} />
-        <Text style={styles.rowLabel}>{label}</Text>
+        <View style={{ flexShrink: 1 }}>
+          <Text style={styles.rowLabel}>{label}</Text>
+          {subtitle ? <Text style={styles.rowSubtitle}>{subtitle}</Text> : null}
+        </View>
       </View>
       <Switch
         value={value}
@@ -167,14 +177,22 @@ const styles = StyleSheet.create({
     borderBottomColor: 'rgba(130, 198, 255, 0.16)',
   },
   rowLeft: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
+    paddingRight: 10,
   },
   rowLabel: {
     fontSize: 16,
     fontWeight: '800',
     color: '#FFF',
+  },
+  rowSubtitle: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: COLORS.textMuted,
+    marginTop: 2,
   },
   footer: {
     marginTop: 'auto',

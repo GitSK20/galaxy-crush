@@ -6,8 +6,6 @@ import {
   Circle,
   Group,
   Image as SkiaImage,
-  Path,
-  Skia,
   useImage,
 } from '@shopify/react-native-skia';
 import Animated, {
@@ -32,10 +30,7 @@ import { Starfield3D } from '../Spaceflight/Starfield3D';
 import { ThrusterExhaust } from '../Spaceflight/ThrusterExhaust';
 import { audioService } from '../../services/audioService';
 import { COLORS, RADII } from '../../theme';
-
-const IMG_W = 1125;
-const IMG_H = 2000;
-const IMG_ASPECT = IMG_W / IMG_H;
+import { buildContainTransform, buildModulePaths, pointInPoly } from './hubGeometry';
 
 interface Props {
   sector: SectorConfig;
@@ -64,31 +59,6 @@ const SPARK_POOL: Spark[] = Array.from({ length: 18 }, (_, i) => ({
   size: 2.2 + (i % 3) * 1.4,
   gold: i % 2 === 0,
 }));
-
-function buildContainTransform(viewW: number, viewH: number) {
-  const viewAspect = viewW / Math.max(1, viewH);
-  let drawW = viewW;
-  let drawH = viewH;
-  if (viewAspect > IMG_ASPECT) {
-    drawH = viewH;
-    drawW = viewH * IMG_ASPECT;
-  } else {
-    drawW = viewW;
-    drawH = viewW / IMG_ASPECT;
-  }
-  return { drawW, drawH, offsetX: (viewW - drawW) / 2, offsetY: (viewH - drawH) / 2 };
-}
-
-function pointInPoly(px: number, py: number, poly: Array<[number, number]>): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
-    const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
 
 /**
  * Split 4-layer 3D spaceflight viewport for Sector 2: Event Horizon.
@@ -121,9 +91,9 @@ export function EventHorizonParallax({
   const assets = getHubAssetsForSector(sector.sector_id);
   const thrusters = SECTOR_THRUSTERS.event_horizon;
 
-  const layer2Img = useImage(assets.layer2Bg ?? assets.fullRestored);
-  const stationWireImg = useImage(assets.layer3Wireframe ?? assets.baseWireframe);
-  const stationRestImg = useImage(assets.layer3Restored ?? assets.fullRestored);
+  const layer2Img = useImage(assets.layer2Bg ?? null);
+  const stationWireImg = useImage(assets.layer3Wireframe ?? null);
+  const stationRestImg = useImage(assets.layer3Restored ?? null);
 
   const { drawW, drawH, offsetX, offsetY } = useMemo(() => buildContainTransform(W, H), [W, H]);
   const approachScale = useMemo(
@@ -134,7 +104,6 @@ export function EventHorizonParallax({
   const { tiltX, tiltY, running } = useSpaceflightMotion(motion, active, reducedMotion);
 
   const [tooltipMod, setTooltipMod] = useState<SectorModuleConfig | null>(null);
-  const [ringPulse, setRingPulse] = useState(0.5);
   const [arrivalProg, setArrivalProg] = useState(1);
   const [crossFadeOp, setCrossFadeOp] = useState(1);
   const tooltipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -143,14 +112,12 @@ export function EventHorizonParallax({
   // Continuous gyroscope-independent orbital drift & banking/roll (UI thread)
   const driftPhase = useSharedValue(0);
   const bankPhase = useSharedValue(0);
-  const diskSpin = useSharedValue(0);
   const chipPulse = useSharedValue(0);
 
   useEffect(() => {
     if (!running) {
       driftPhase.value = 0;
       bankPhase.value = 0;
-      diskSpin.value = 0;
       chipPulse.value = 0;
       return;
     }
@@ -164,35 +131,12 @@ export function EventHorizonParallax({
       -1,
       false
     );
-    diskSpin.value = withRepeat(
-      withTiming(1, { duration: 22000, easing: Easing.linear }),
-      -1,
-      false
-    );
     chipPulse.value = withRepeat(
       withTiming(1, { duration: 1100, easing: Easing.inOut(Easing.sin) }),
       -1,
       true
     );
-  }, [running, driftPhase, bankPhase, diskSpin, chipPulse]);
-
-  // Containment Ring glow pulse ticker
-  useEffect(() => {
-    if (!running) return;
-    let rafId = 0;
-    let last = 0;
-    const startMs = Date.now();
-    const tick = (now: number) => {
-      if (now - last >= 60) {
-        last = now;
-        const t = (Date.now() - startMs) / 1000;
-        setRingPulse(0.5 + 0.5 * Math.sin(t * 2.2));
-      }
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [running]);
+  }, [running, driftPhase, bankPhase, chipPulse]);
 
   // Curved lensing arc warp arrival (~0.62s) + low bass thump + single haptic tick
   useEffect(() => {
@@ -267,19 +211,11 @@ export function EventHorizonParallax({
     };
   });
 
-  // Subtle rotating accretion-disk energy sheen aligned over Gargantua
+  // Gravity center coordinates used for warp arrival ripple
   const [gravCx, gravCy] = useMemo(
     () => [offsetX + motion.gravity_center_xy[0] * drawW, offsetY + motion.gravity_center_xy[1] * drawH],
     [motion.gravity_center_xy, offsetX, offsetY, drawW, drawH]
   );
-
-  const accretionRingStyle = useAnimatedStyle(() => ({
-    transform: [
-      { rotate: '-18deg' },
-      { scaleY: 0.28 },
-      { rotate: `${diskSpin.value * 360}deg` },
-    ],
-  }));
 
   // Station ALWAYS flies gently in a figure-8 orbital drift + subtle ±2.1° banking/roll
   // PLUS noticeable gyro parallax layered on top (~35px)
@@ -316,25 +252,15 @@ export function EventHorizonParallax({
     offsetY + ny * drawH,
   ];
 
-  const modulePaths = useMemo(() => {
-    const out: Record<string, ReturnType<typeof Skia.Path.MakeFromSVGString>> = {};
-    for (const m of sector.modules) {
-      const cmds = m.mask_polygon.map(([nx, ny], idx) => {
-        const sx = (offsetX + nx * drawW).toFixed(2);
-        const sy = (offsetY + ny * drawH).toFixed(2);
-        return `${idx === 0 ? 'M' : 'L'} ${sx} ${sy}`;
-      });
-      cmds.push('Z');
-      out[m.id] = Skia.Path.MakeFromSVGString(cmds.join(' '));
-    }
-    return out;
-  }, [sector.modules, drawW, drawH, offsetX, offsetY]);
+  const modulePaths = useMemo(
+    () => buildModulePaths(sector.modules, drawW, drawH, offsetX, offsetY),
+    [sector.modules, drawW, drawH, offsetX, offsetY]
+  );
 
   const builtSet = useMemo(() => new Set(builtModuleIds), [builtModuleIds]);
   const buildingMod = buildingModuleId
     ? sector.modules.find((m) => m.id === buildingModuleId) ?? null
     : null;
-  const containmentBuilt = builtSet.has('containment_ring');
 
   const affordable = nextModule ? availableStars >= nextModule.star_cost : false;
 
@@ -362,11 +288,10 @@ export function EventHorizonParallax({
   };
 
   const showingArrival = arrivalProg < 0.99 && !reducedMotion;
-  const ringR = Math.max(96, drawW * 0.25);
 
   return (
     <View style={[StyleSheet.absoluteFill, { opacity: crossFadeOp, backgroundColor: '#04020B' }]}>
-      {/* Z1 (BOTTOM): Opaque Black Hole & Accretion Disk backdrop with overscan + continuous swirl */}
+      {/* Z1 (BOTTOM): Opaque Black Hole & Accretion Disk backdrop with overscan */}
       <Animated.View style={[StyleSheet.absoluteFill, l2Style]} pointerEvents="none">
         <Canvas style={{ width: W, height: H }}>
           {layer2Img && (
@@ -380,27 +305,6 @@ export function EventHorizonParallax({
             />
           )}
         </Canvas>
-        {/* Subtle rotating amber accretion glint circling Gargantua's plane */}
-        {!reducedMotion && (
-          <Animated.View
-            style={[
-              {
-                position: 'absolute',
-                left: gravCx - ringR,
-                top: gravCy - ringR,
-                width: ringR * 2,
-                height: ringR * 2,
-                borderRadius: ringR,
-                borderWidth: 2,
-                borderColor: 'rgba(255, 206, 114, 0.34)',
-              },
-              accretionRingStyle,
-            ]}
-          >
-            <View style={[styles.diskGlint, { top: -4, left: ringR - 5 }]} />
-            <View style={[styles.diskGlint, { bottom: -4, left: ringR * 0.55, opacity: 0.7 }]} />
-          </Animated.View>
-        )}
       </Animated.View>
 
       {/* Z2 (MIDDLE — ABOVE opaque backdrop, BELOW transparent station!):
@@ -483,30 +387,6 @@ export function EventHorizonParallax({
             active={active}
             reducedMotion={reducedMotion}
           />
-
-          {/* Soft breathing cyan-gold shimmer strictly over built Containment Ring segments */}
-          {running && containmentBuilt && (
-            <Group opacity={0.28 + ringPulse * 0.30}>
-              <Circle
-                cx={offsetX + 0.49 * drawW}
-                cy={offsetY + 0.635 * drawH}
-                r={drawW * 0.11}
-                style="stroke"
-                strokeWidth={3.6}
-                color={motion.accent_glow}
-              >
-                <BlurMask blur={6} style="normal" />
-              </Circle>
-              <Circle
-                cx={offsetX + 0.49 * drawW}
-                cy={offsetY + 0.635 * drawH}
-                r={drawW * 0.095}
-                style="stroke"
-                strokeWidth={1.8}
-                color={motion.ember_color}
-              />
-            </Group>
-          )}
 
           {/* Pooled weld spark burst locked to moving station anchor */}
           {buildingMod && !reducedMotion && (
@@ -648,16 +528,6 @@ export function EventHorizonParallax({
 }
 
 const styles = StyleSheet.create({
-  diskGlint: {
-    position: 'absolute',
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#FFEBB8',
-    shadowColor: '#F5B84B',
-    shadowOpacity: 0.95,
-    shadowRadius: 10,
-  },
   chipAnchor: {
     position: 'absolute',
     zIndex: 10,

@@ -25,8 +25,10 @@ import {
   getNextUnbuiltModule,
   getRestorationProgress,
   getSectorById,
+  getSectorPerk,
   SectorModuleConfig,
 } from '../../data/sectors';
+import { getTransitFromSector } from '../../data/transits';
 import { LEVELS } from '../../data/levels';
 import { useProgress } from '../../hooks/useProgress';
 import { audioService } from '../../services/audioService';
@@ -36,7 +38,16 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Home'>;
 
 export function HomeScreen({ navigation }: Props) {
   const isFocused = useIsFocused();
-  const { progress, setActiveSector, buildModule, claimSectorReward, nextLifeSeconds } = useProgress();
+  const {
+    progress,
+    buffs,
+    getSupplyDropRemainingMs,
+    claimSupplyDrop,
+    setActiveSector,
+    buildModule,
+    claimSectorReward,
+    nextLifeSeconds,
+  } = useProgress();
 
   const sector = getSectorById(progress.activeSectorId);
   const nextSector = getNextSector(sector.sector_id);
@@ -55,12 +66,45 @@ export function HomeScreen({ navigation }: Props) {
   const [buildProgress, setBuildProgress] = useState(0);
   const [displayPct, setDisplayPct] = useState(stats.percent);
   const [showSectors, setShowSectors] = useState(false);
+  const [focusIncompleteSectors, setFocusIncompleteSectors] = useState(false);
   const [showLog, setShowLog] = useState(false);
   const [showRewardModal, setShowRewardModal] = useState(false);
   const [showNextSectorModal, setShowNextSectorModal] = useState(false);
   const [statusToast, setStatusToast] = useState<string | null>(null);
   const [arrivalKey, setArrivalKey] = useState(0);
+  const [supplyClock, setSupplyClock] = useState(0);
   const prevSectorIdRef = useRef(sector.sector_id);
+
+  // Refresh 4-hour supply drop countdown every second when viewing a restored sector
+  useEffect(() => {
+    if (!stats.complete) return;
+    const id = setInterval(() => setSupplyClock((c) => c + 1), 1000);
+    return () => clearInterval(id);
+  }, [stats.complete]);
+
+  const sectorPerk = getSectorPerk(sector.sector_id);
+  const supplyRemainingMs = stats.complete ? getSupplyDropRemainingMs(sector.sector_id) : Infinity;
+  const supplyReady = stats.complete && supplyRemainingMs <= 0;
+  // Tie supplyClock read so timer text refreshes smoothly
+  void supplyClock;
+
+  const formatCountdown = (ms: number) => {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const h = Math.floor(totalSec / 3600);
+    const m = Math.floor((totalSec % 3600) / 60);
+    const s = totalSec % 60;
+    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  };
+
+  const handleClaimSupplyDrop = () => {
+    const gained = claimSupplyDrop(sector.sector_id);
+    if (gained > 0) {
+      audioService.play('star');
+      audioService.hapticSuccess();
+      flashToast(`+${gained} coins from ${sector.sector_name}!`);
+      setSupplyClock((c) => c + 1);
+    }
+  };
 
   useEffect(() => {
     if (prevSectorIdRef.current !== sector.sector_id) {
@@ -71,12 +115,14 @@ export function HomeScreen({ navigation }: Props) {
 
   const mountedRef = useRef(true);
   const rafRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
 
@@ -101,8 +147,10 @@ export function HomeScreen({ navigation }: Props) {
   const hubActive = isFocused && !anyModalOpen;
 
   const flashToast = useCallback((msg: string) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setStatusToast(msg);
-    setTimeout(() => {
+    toastTimerRef.current = setTimeout(() => {
+      toastTimerRef.current = null;
       if (mountedRef.current) setStatusToast(null);
     }, 2200);
   }, []);
@@ -163,9 +211,14 @@ export function HomeScreen({ navigation }: Props) {
   const handleClaimReward = () => {
     const ok = claimSectorReward(sector.completion_reward, sector.sector_id);
     setShowRewardModal(false);
+    const transit = getTransitFromSector(sector.sector_id);
     if (ok) {
       audioService.play('win');
       audioService.hapticSuccess();
+      if (transit) {
+        navigation.navigate('SkyTransit', { transitId: transit.transit_id, isReplay: false });
+        return;
+      }
       flashToast(`Sector ${sector.sector_number} rewards claimed!`);
     }
   };
@@ -174,6 +227,12 @@ export function HomeScreen({ navigation }: Props) {
     audioService.play('button');
     audioService.hapticLight();
     if (sectorClaimed) {
+      const transit = getTransitFromSector(sector.sector_id);
+      if (transit) {
+        const alreadyFlown = Boolean(progress.completedTransits?.[transit.transit_id]);
+        navigation.navigate('SkyTransit', { transitId: transit.transit_id, isReplay: alreadyFlown });
+        return;
+      }
       if (nextSector) {
         setActiveSector(nextSector.sector_id);
         flashToast(`Welcome to Sector ${nextSector.sector_number}: ${nextSector.sector_name}`);
@@ -216,6 +275,13 @@ export function HomeScreen({ navigation }: Props) {
         active={hubActive}
         arrivalKey={arrivalKey}
         onBuildPress={handleBuild}
+        onInsufficientStars={(mod) => {
+          audioService.play('button');
+          audioService.hapticLight();
+          flashToast(`Need ${mod.star_cost - progress.availableStars} more ★ — earn stars below`);
+          setFocusIncompleteSectors(true);
+          setShowSectors(true);
+        }}
       />
 
       {/* Safe-Area Padded Interactive Smoked-Glass HUD (Android 15/16 Edge-to-Edge) */}
@@ -241,19 +307,23 @@ export function HomeScreen({ navigation }: Props) {
 
               <View style={styles.metricItem}>
                 <SpaceIcon name="coin" size={18} />
-                <Text style={styles.metricText}>{progress.coins}</Text>
+                <Text style={styles.metricText}>{progress.coins.toLocaleString()}</Text>
               </View>
 
-              <Pressable
-                style={({ pressed }) => [styles.gearBtn, pressed && { opacity: 0.7 }]}
-                onPress={() => {
-                  audioService.play('button');
-                  navigation.navigate('Settings');
-                }}
-                hitSlop={8}
-              >
-                <SpaceIcon name="settings" size={20} />
-              </Pressable>
+              {isFocused ? (
+                <Pressable
+                  style={({ pressed }) => [styles.gearBtn, pressed && { opacity: 0.7 }]}
+                  onPress={() => {
+                    audioService.play('button');
+                    navigation.navigate('Settings');
+                  }}
+                  hitSlop={8}
+                >
+                  <SpaceIcon name="settings" size={19} />
+                </Pressable>
+              ) : (
+                <View style={styles.gearPlaceholder} />
+              )}
             </View>
           </View>
 
@@ -276,8 +346,51 @@ export function HomeScreen({ navigation }: Props) {
           )}
         </View>
 
-        {/* LOWER PROGRESS PANEL + BOTTOM LAUNCH ROW */}
+        {/* LOWER PROGRESS PANEL + RESTORED SUPPLY DROP / PERK + BOTTOM LAUNCH ROW */}
         <View style={styles.bottomWrap}>
+          {stats.complete && (
+            <View style={styles.restoredActionsRow}>
+              <Pressable
+                disabled={!supplyReady}
+                onPress={handleClaimSupplyDrop}
+                style={({ pressed }) => [
+                  styles.supplyPill,
+                  { flex: 1, marginBottom: 0 },
+                  supplyReady ? styles.supplyPillReady : styles.supplyPillCooling,
+                  pressed && supplyReady && { opacity: 0.85, transform: [{ scale: 0.98 }] },
+                ]}
+              >
+                <SpaceIcon name="coin" size={16} />
+                <Text style={[styles.supplyText, supplyReady && { color: '#FFE49C' }]} numberOfLines={1}>
+                  {supplyReady
+                    ? `+${sectorPerk.supplyCoins} • ${sectorPerk.label}`
+                    : `${sectorPerk.label} • ${formatCountdown(supplyRemainingMs)}`}
+                </Text>
+              </Pressable>
+
+              {getTransitFromSector(sector.sector_id) && (
+                <Pressable
+                  onPress={() => {
+                    const tr = getTransitFromSector(sector.sector_id)!;
+                    audioService.play('button');
+                    audioService.hapticLight();
+                    navigation.navigate('SkyTransit', {
+                      transitId: tr.transit_id,
+                      isReplay: Boolean(progress.completedTransits?.[tr.transit_id]),
+                    });
+                  }}
+                  style={({ pressed }) => [
+                    styles.flyBtn,
+                    pressed && { opacity: 0.84, transform: [{ scale: 0.96 }] },
+                  ]}
+                >
+                  <SpaceIcon name="rocket" size={15} />
+                  <Text style={styles.flyBtnText}>FLY TO S{sector.sector_number + 1}</Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+
           <View style={styles.progressCard}>
             <Text style={styles.progressLabel}>
               {sector.sector_name.toUpperCase()} • {displayPct}% RESTORED
@@ -296,6 +409,7 @@ export function HomeScreen({ navigation }: Props) {
             <Pressable
               onPress={() => {
                 audioService.play('button');
+                setFocusIncompleteSectors(false);
                 setShowSectors(true);
               }}
               style={({ pressed }) => [styles.sideBtn, pressed && { opacity: 0.8 }]}
@@ -344,7 +458,7 @@ export function HomeScreen({ navigation }: Props) {
               }}
               style={({ pressed }) => [styles.sideBtn, pressed && { opacity: 0.8 }]}
             >
-              <SpaceIcon name="crown" size={22} />
+              <SpaceIcon name="clipboard" size={22} />
               <Text style={styles.sideLabel}>LOG</Text>
               {nextModule && progress.availableStars >= nextModule.star_cost && (
                 <View style={styles.readyDot} />
@@ -358,8 +472,12 @@ export function HomeScreen({ navigation }: Props) {
       <SectorsModal
         visible={showSectors}
         initialSectorId={sector.sector_id}
+        focusIncomplete={focusIncompleteSectors}
         progress={progress}
-        onClose={() => setShowSectors(false)}
+        onClose={() => {
+          setShowSectors(false);
+          setFocusIncompleteSectors(false);
+        }}
         onSelectSector={(sectorId) => setActiveSector(sectorId)}
         onLaunchLevel={(levelId, sectorId) => {
           setActiveSector(sectorId);
@@ -390,6 +508,11 @@ export function HomeScreen({ navigation }: Props) {
               {stats.builtCount}/{sector.modules.length} modules restored •{' '}
               {progress.availableStars} ★ available
             </Text>
+            {buffs.activeLabels.length > 0 && (
+              <Text style={[styles.logMeta, { color: COLORS.gold, marginTop: -4 }]}>
+                Active Perks: {buffs.activeLabels.join(' • ')}
+              </Text>
+            )}
 
             <ScrollView style={{ maxHeight: 420 }} showsVerticalScrollIndicator={false}>
               {sector.modules.map((m) => {
@@ -482,14 +605,16 @@ export function HomeScreen({ navigation }: Props) {
               style={({ pressed }) => [styles.claimWrap, pressed && { opacity: 0.86 }]}
             >
               <LinearGradient colors={['#F2C561', '#BE8020']} style={styles.claimBtn}>
-                <Text style={styles.claimText}>CLAIM REWARD</Text>
+                <Text style={styles.claimText}>
+                  {getTransitFromSector(sector.sector_id) ? 'CLAIM & LAUNCH' : 'CLAIM REWARD'}
+                </Text>
               </LinearGradient>
             </Pressable>
           </Animated.View>
         </View>
       </Modal>
 
-      {/* SECTOR 2 PLACEHOLDER MODAL */}
+      {/* ALL SECTORS RESTORED / NEXT SECTOR TEASER MODAL */}
       <Modal
         visible={showNextSectorModal}
         transparent
@@ -499,24 +624,24 @@ export function HomeScreen({ navigation }: Props) {
         <View style={styles.modalBackdrop}>
           <View style={styles.rewardCard}>
             <Image
-              source={require('../../../assets/hub/sector_ice_concept.jpg')}
+              source={require('../../../assets/hub/sector_alien_concept.jpg')}
               style={{ width: 68, height: 112, borderRadius: 10, marginBottom: 8 }}
               resizeMode="contain"
             />
             <Text style={styles.rewardKicker}>COMING SOON</Text>
-            <Text style={styles.rewardTitle}>SECTOR 4: ICE GALAXY</Text>
+            <Text style={styles.rewardTitle}>SECTOR 7: ALIEN GALAXY</Text>
             <Text style={styles.nextDesc}>
-              You restored Solar Galaxy, Event Horizon, and Neutron Drift! Replay any level for missing stars while Sector 4 prepares for launch.
+              You restored all 6 sectors (Levels 1–120)! Replay any level for missing stars while Sector 7 prepares for launch.
             </Text>
             <Pressable
               style={[styles.claimWrap, { borderColor: COLORS.cyan }]}
               onPress={() => {
                 setShowNextSectorModal(false);
-                navigation.navigate('Game', { levelId: 60 });
+                navigation.navigate('Game', { levelId: 120 });
               }}
             >
               <LinearGradient colors={['#3C98E0', '#1E54A4']} style={styles.claimBtn}>
-                <Text style={[styles.claimText, { color: '#FFFFFF' }]}>REPLAY MAGNETAR CORE</Text>
+                <Text style={[styles.claimText, { color: '#FFFFFF' }]}>REPLAY FORGE SOVEREIGN</Text>
               </LinearGradient>
             </Pressable>
             <Pressable
@@ -586,9 +711,13 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(28, 38, 56, 0.72)',
+    backgroundColor: 'rgba(13, 19, 32, 0.92)',
     borderWidth: 1,
-    borderColor: 'rgba(148, 174, 206, 0.3)',
+    borderColor: 'rgba(148, 174, 206, 0.34)',
+  },
+  gearPlaceholder: {
+    width: 30,
+    height: 30,
   },
   sectorPill: {
     paddingHorizontal: 14,
@@ -957,5 +1086,57 @@ const styles = StyleSheet.create({
   closeBtnPlain: {
     marginTop: 6,
     paddingVertical: 6,
+  },
+  supplyPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: RADII.pill,
+    borderWidth: 1.2,
+    marginBottom: 8,
+  },
+  supplyPillReady: {
+    backgroundColor: 'rgba(46, 33, 14, 0.94)',
+    borderColor: '#F2C561',
+    shadowColor: '#F2C561',
+    shadowOpacity: 0.5,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  supplyPillCooling: {
+    backgroundColor: 'rgba(12, 22, 36, 0.88)',
+    borderColor: 'rgba(124, 224, 255, 0.42)',
+  },
+  supplyText: {
+    color: '#A9DDF5',
+    fontSize: 11.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  restoredActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  flyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: RADII.pill,
+    backgroundColor: 'rgba(16, 40, 62, 0.94)',
+    borderWidth: 1.2,
+    borderColor: '#7CE0FF',
+  },
+  flyBtnText: {
+    color: '#CCF6FF',
+    fontSize: 11,
+    fontWeight: '900',
+    letterSpacing: 0.7,
   },
 });

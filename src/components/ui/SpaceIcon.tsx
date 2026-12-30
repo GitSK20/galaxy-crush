@@ -34,6 +34,7 @@ export type SpaceIconName =
   | 'astronaut'
   | 'comet'
   | 'crown'
+  | 'clipboard'
   | 'rogue_planet'
   | 'quasar_jet'
   | 'gravitational_lens'
@@ -894,6 +895,46 @@ export const SpaceIcon = React.memo(function SpaceIcon({ name, size = 24, dim = 
               <RadialGradient c={vec(cx, cy)} r={r} colors={['#FFF9C4', '#FF9B29', '#EF4444']} />
             </Path>
             <Circle cx={cx} cy={cy} r={r * 0.44} color="#FFFFFF" />
+          </Group>
+        );
+      case 'clipboard':
+        return (
+          <Group>
+            <Path
+              path={Skia.Path.MakeFromSVGString(
+                `M ${(cx - r * 0.68).toFixed(2)} ${(cy - r * 0.66).toFixed(2)} L ${(cx + r * 0.68).toFixed(2)} ${(cy - r * 0.66).toFixed(2)} Q ${(cx + r * 0.78).toFixed(2)} ${(cy - r * 0.66).toFixed(2)} ${(cx + r * 0.78).toFixed(2)} ${(cy - r * 0.56).toFixed(2)} L ${(cx + r * 0.78).toFixed(2)} ${(cy + r * 0.76).toFixed(2)} Q ${(cx + r * 0.78).toFixed(2)} ${(cy + r * 0.86).toFixed(2)} ${(cx + r * 0.68).toFixed(2)} ${(cy + r * 0.86).toFixed(2)} L ${(cx - r * 0.68).toFixed(2)} ${(cy + r * 0.86).toFixed(2)} Q ${(cx - r * 0.78).toFixed(2)} ${(cy + r * 0.86).toFixed(2)} ${(cx - r * 0.78).toFixed(2)} ${(cy + r * 0.76).toFixed(2)} L ${(cx - r * 0.78).toFixed(2)} ${(cy - r * 0.56).toFixed(2)} Q ${(cx - r * 0.78).toFixed(2)} ${(cy - r * 0.66).toFixed(2)} ${(cx - r * 0.68).toFixed(2)} ${(cy - r * 0.66).toFixed(2)} Z`
+              )!}
+            >
+              <LinearGradient start={vec(cx, cy - r * 0.66)} end={vec(cx, cy + r * 0.86)} colors={['#274166', '#162742']} />
+            </Path>
+            <Path
+              path={Skia.Path.MakeFromSVGString(
+                `M ${(cx - r * 0.68).toFixed(2)} ${(cy - r * 0.66).toFixed(2)} L ${(cx + r * 0.68).toFixed(2)} ${(cy - r * 0.66).toFixed(2)} Q ${(cx + r * 0.78).toFixed(2)} ${(cy - r * 0.66).toFixed(2)} ${(cx + r * 0.78).toFixed(2)} ${(cy - r * 0.56).toFixed(2)} L ${(cx + r * 0.78).toFixed(2)} ${(cy + r * 0.76).toFixed(2)} Q ${(cx + r * 0.78).toFixed(2)} ${(cy + r * 0.86).toFixed(2)} ${(cx + r * 0.68).toFixed(2)} ${(cy + r * 0.86).toFixed(2)} L ${(cx - r * 0.68).toFixed(2)} ${(cy + r * 0.86).toFixed(2)} Q ${(cx - r * 0.78).toFixed(2)} ${(cy + r * 0.86).toFixed(2)} ${(cx - r * 0.78).toFixed(2)} ${(cy + r * 0.76).toFixed(2)} L ${(cx - r * 0.78).toFixed(2)} ${(cy - r * 0.56).toFixed(2)} Q ${(cx - r * 0.78).toFixed(2)} ${(cy - r * 0.66).toFixed(2)} ${(cx - r * 0.68).toFixed(2)} ${(cy - r * 0.66).toFixed(2)} Z`
+              )!}
+              style="stroke"
+              strokeWidth={Math.max(1.2, size * 0.06)}
+              color="#7CE0FF"
+            />
+            <Path
+              path={Skia.Path.MakeFromSVGString(
+                `M ${(cx - r * 0.34).toFixed(2)} ${(cy - r * 0.86).toFixed(2)} L ${(cx + r * 0.34).toFixed(2)} ${(cy - r * 0.86).toFixed(2)} L ${(cx + r * 0.34).toFixed(2)} ${(cy - r * 0.52).toFixed(2)} L ${(cx - r * 0.34).toFixed(2)} ${(cy - r * 0.52).toFixed(2)} Z`
+              )!}
+              color="#F5C968"
+            />
+            {[-0.18, 0.16, 0.5].map((dy, idx) => (
+              <Group key={idx}>
+                <Circle cx={cx - r * 0.4} cy={cy + r * dy} r={r * 0.11} color={idx < 2 ? '#F5C968' : '#7CE0FF'} />
+                <Path
+                  path={Skia.Path.MakeFromSVGString(
+                    `M ${(cx - r * 0.16).toFixed(2)} ${(cy + r * dy).toFixed(2)} L ${(cx + r * 0.46).toFixed(2)} ${(cy + r * dy).toFixed(2)}`
+                  )!}
+                  style="stroke"
+                  strokeWidth={Math.max(1.4, size * 0.075)}
+                  strokeCap="round"
+                  color="#DCEEFF"
+                />
+              </Group>
+            ))}
           </Group>
         );
       case 'crown':

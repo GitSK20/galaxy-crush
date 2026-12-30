@@ -7,7 +7,6 @@ import {
   Circle,
   Group,
   Image as SkiaImage,
-  Skia,
   useImage,
 } from '@shopify/react-native-skia';
 import Animated, {
@@ -32,10 +31,7 @@ import { Starfield3D } from '../Spaceflight/Starfield3D';
 import { ThrusterExhaust } from '../Spaceflight/ThrusterExhaust';
 import { audioService } from '../../services/audioService';
 import { COLORS, RADII } from '../../theme';
-
-const IMG_W = 1125;
-const IMG_H = 2000;
-const IMG_ASPECT = IMG_W / IMG_H;
+import { buildContainTransform, buildModulePaths, pointInPoly } from './hubGeometry';
 
 interface Props {
   sector: SectorConfig;
@@ -62,31 +58,6 @@ const SPARK_POOL = Array.from({ length: 18 }, (_, i) => ({
 const S3_THRUSTERS = [
   { nx: 0.495, ny: 0.805, angleDeg: 90, color: '#58D8FF', size: 1.15 },
 ];
-
-function buildContainTransform(viewW: number, viewH: number) {
-  const viewAspect = viewW / Math.max(1, viewH);
-  let drawW = viewW;
-  let drawH = viewH;
-  if (viewAspect > IMG_ASPECT) {
-    drawH = viewH;
-    drawW = viewH * IMG_ASPECT;
-  } else {
-    drawW = viewW;
-    drawH = viewW / IMG_ASPECT;
-  }
-  return { drawW, drawH, offsetX: (viewW - drawW) / 2, offsetY: (viewH - drawH) / 2 };
-}
-
-function pointInPoly(px: number, py: number, poly: Array<[number, number]>): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
-    const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
 
 /**
  * Split 4-layer 3D spaceflight viewport for Sector 3: Neutron Drift (Levels 41–60).
@@ -120,9 +91,9 @@ export function NeutronDriftParallax({
   const beamPulseHz = motion.beam_pulse_hz ?? 1.25;
   const [_, bgShift, stShift, fgShift] = motion.tilt_shifts_px;
 
-  const layer2Img = useImage(assets.layer2Bg ?? assets.fullRestored);
-  const stationWireImg = useImage(assets.layer3Wireframe ?? assets.baseWireframe);
-  const stationRestImg = useImage(assets.layer3Restored ?? assets.fullRestored);
+  const layer2Img = useImage(assets.layer2Bg ?? null);
+  const stationWireImg = useImage(assets.layer3Wireframe ?? null);
+  const stationRestImg = useImage(assets.layer3Restored ?? null);
 
   const { drawW, drawH, offsetX, offsetY } = useMemo(() => buildContainTransform(W, H), [W, H]);
   const approachScale = useMemo(
@@ -288,19 +259,10 @@ export function NeutronDriftParallax({
     offsetY + ny * drawH,
   ];
 
-  const modulePaths = useMemo(() => {
-    const out: Record<string, ReturnType<typeof Skia.Path.MakeFromSVGString>> = {};
-    for (const m of sector.modules) {
-      const cmds = m.mask_polygon.map(([nx, ny], idx) => {
-        const sx = (offsetX + nx * drawW).toFixed(2);
-        const sy = (offsetY + ny * drawH).toFixed(2);
-        return `${idx === 0 ? 'M' : 'L'} ${sx} ${sy}`;
-      });
-      cmds.push('Z');
-      out[m.id] = Skia.Path.MakeFromSVGString(cmds.join(' '));
-    }
-    return out;
-  }, [sector.modules, drawW, drawH, offsetX, offsetY]);
+  const modulePaths = useMemo(
+    () => buildModulePaths(sector.modules, drawW, drawH, offsetX, offsetY),
+    [sector.modules, drawW, drawH, offsetX, offsetY]
+  );
 
   const affordable = nextModule ? availableStars >= nextModule.star_cost : false;
   const chipPos = useMemo(() => {

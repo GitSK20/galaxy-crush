@@ -19,7 +19,13 @@ import Animated, {
   withTiming,
   ZoomIn,
 } from 'react-native-reanimated';
-import { getHubAssetsForSector, getSectorMotion, SectorConfig, SectorModuleConfig } from '../../data/sectors';
+import {
+  computeSectorApproachScale,
+  getHubAssetsForSector,
+  getSectorMotion,
+  SectorConfig,
+  SectorModuleConfig,
+} from '../../data/sectors';
 import { SECTOR_THRUSTERS, SPACEFLIGHT_CONFIG } from '../../config/spaceflightConfig';
 import { useSpaceflightMotion } from '../../hooks/useSpaceflightMotion';
 import { useHubPan } from '../../hooks/useHubPan';
@@ -30,10 +36,7 @@ import { EventHorizonParallax } from './EventHorizonParallax';
 import { NeutronDriftParallax } from './NeutronDriftParallax';
 import { NeutronDriftSky } from './NeutronDriftSky';
 import { SectorSplitParallax } from './SectorSplitParallax';
-
-const IMG_W = 1125;
-const IMG_H = 2000;
-const IMG_ASPECT = IMG_W / IMG_H; // 9:16 = 0.5625
+import { buildContainTransform, buildModulePaths, isPointInModule } from './hubGeometry';
 
 interface Props {
   sector: SectorConfig;
@@ -47,6 +50,7 @@ interface Props {
   active: boolean; // pause idle drift/glow when modal or game screen is active
   arrivalKey?: number;
   onBuildPress: (mod: SectorModuleConfig) => void;
+  onInsufficientStars?: (mod: SectorModuleConfig) => void;
 }
 
 interface Spark {
@@ -63,36 +67,33 @@ const SPARK_POOL: Spark[] = Array.from({ length: 18 }, (_, i) => ({
   gold: i % 2 === 0,
 }));
 
-function buildContainTransform(viewW: number, viewH: number) {
-  const viewAspect = viewW / Math.max(1, viewH);
-  let drawW = viewW;
-  let drawH = viewH;
-  if (viewAspect > IMG_ASPECT) {
-    // Wider than 9:16: fit full height, keep full width visible (no top/bottom crop)
-    drawH = viewH;
-    drawW = viewH * IMG_ASPECT;
-  } else {
-    // Taller/narrower than 9:16: fit full width, keep full height visible (no side crop)
-    drawW = viewW;
-    drawH = viewW / IMG_ASPECT;
+/**
+ * Lightweight dispatcher: mounts split-parallax viewports directly without
+ * decoding unused legacy 1125x2000 JPEGs into GPU VRAM for Sectors 2–6.
+ */
+export function HubViewport(props: Props) {
+  const { sector } = props;
+  const hubPair = getHubAssetsForSector(sector.sector_id);
+  const useSplitParallax = Boolean(
+    hubPair.layer2Bg && hubPair.layer3Wireframe && hubPair.layer3Restored
+  );
+
+  if (useSplitParallax) {
+    const unlockedLevel = props.unlockedLevel ?? 1;
+    const arrivalKey = props.arrivalKey ?? 0;
+    if (sector.sector_id === 'neutron_drift') {
+      return <NeutronDriftParallax {...props} unlockedLevel={unlockedLevel} arrivalKey={arrivalKey} />;
+    }
+    if (sector.sector_id === 'event_horizon') {
+      return <EventHorizonParallax {...props} unlockedLevel={unlockedLevel} arrivalKey={arrivalKey} />;
+    }
+    return <SectorSplitParallax {...props} unlockedLevel={unlockedLevel} arrivalKey={arrivalKey} />;
   }
-  const offsetX = (viewW - drawW) / 2;
-  const offsetY = (viewH - drawH) / 2;
-  return { drawW, drawH, offsetX, offsetY };
+
+  return <LegacyHubViewport {...props} />;
 }
 
-function pointInPoly(px: number, py: number, poly: Array<[number, number]>): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const [xi, yi] = poly[i];
-    const [xj, yj] = poly[j];
-    const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
-export function HubViewport({
+function LegacyHubViewport({
   sector,
   builtModuleIds,
   nextModule,
@@ -102,25 +103,30 @@ export function HubViewport({
   buildProgress,
   reducedMotion,
   active,
-  arrivalKey = 0,
   onBuildPress,
+  onInsufficientStars,
 }: Props) {
   const { width: W, height: H } = useWindowDimensions();
   const hubPair = getHubAssetsForSector(sector.sector_id);
-  const useSplitParallax = Boolean(
-    hubPair.layer2Bg && hubPair.layer3Wireframe && hubPair.layer3Restored
-  );
-  const baseImg = useImage(hubPair.baseWireframe);
-  const fullImg = useImage(hubPair.fullRestored);
+  const baseImg = useImage(hubPair.baseWireframe ?? null);
+  const fullImg = useImage(hubPair.fullRestored ?? null);
 
   const { drawW, drawH, offsetX, offsetY } = useMemo(() => buildContainTransform(W, H), [W, H]);
 
   const [tooltipMod, setTooltipMod] = useState<SectorModuleConfig | null>(null);
   const tooltipTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Continuous gyroscope-independent orbital drift + banking/roll (±2.1° / 7s) for Sectors 1 & 3
+  // Continuous gyroscope-independent orbital drift + banking/roll + overscan clamping
   const motion = getSectorMotion(sector);
-  const { tiltX, tiltY, running } = useSpaceflightMotion(motion, active && !useSplitParallax, reducedMotion);
+  const approachScale = useMemo(
+    () => computeSectorApproachScale(sector, unlockedLevel),
+    [sector, unlockedLevel]
+  );
+  // Guarantee zero left/right/top/bottom black seam at extreme drift + tilt + pan!
+  const totalScale = Math.max(1.14, motion.layer2_overscan) * Math.min(1.15, approachScale);
+  const safeMarginX = Math.max(0, (drawW * (totalScale - 1)) / 2 - 2);
+  const safeMarginY = Math.max(0, (drawH * (totalScale - 1)) / 2 - 2);
+  const { tiltX, tiltY, running } = useSpaceflightMotion(motion, active, reducedMotion);
   const driftPhase = useSharedValue(0);
   const bankPhase = useSharedValue(0);
   const chipPulse = useSharedValue(0);
@@ -158,7 +164,7 @@ export function HubViewport({
   const handleTapCheck = (locationX: number, locationY: number, curPanX: number, curPanY: number) => {
     const nx = (locationX - curPanX - offsetX) / drawW;
     const ny = (locationY - curPanY - offsetY) / drawH;
-    const hit = sector.modules.find((m) => builtSet.has(m.id) && pointInPoly(nx, ny, m.mask_polygon));
+    const hit = sector.modules.find((m) => builtSet.has(m.id) && isPointInModule(nx, ny, m));
     if (hit) {
       setTooltipMod(hit);
       if (tooltipTimer.current) clearTimeout(tooltipTimer.current);
@@ -168,9 +174,9 @@ export function HubViewport({
     }
   };
 
-  // Keep scale at 1.0 (zero crop!) with smooth gentle pan & banking so the whole sector stays visible
-  const maxPanX = 64;
-  const maxPanY = 64;
+  // Clamp manual pan strictly within overscan margin so edges can never show black seams
+  const maxPanX = Math.min(28, Math.round(safeMarginX * 0.55));
+  const maxPanY = Math.min(28, Math.round(safeMarginY * 0.55));
   const { panX, panY, panHandlers } = useHubPan(maxPanX, maxPanY, sector.sector_id, handleTapCheck);
 
   const driftStyle = useAnimatedStyle(() => {
@@ -178,15 +184,17 @@ export function HubViewport({
     const b = bankPhase.value * Math.PI * 2;
     const driftAmp = motion.station_drift_px ?? SPACEFLIGHT_CONFIG.STATION_DRIFT_PX;
     const rollAmp = motion.station_roll_deg ?? SPACEFLIGHT_CONFIG.STATION_BANK_DEG;
-    const figX = Math.sin(a) * (driftAmp * 0.45);
-    const figY = Math.sin(a * 2) * (driftAmp * 0.3);
+    const rawX = tiltX.value * (SPACEFLIGHT_CONFIG.BACKDROP_PARALLAX_PX * 0.45) + Math.sin(a) * (driftAmp * 0.48) + panX.value;
+    const rawY = tiltY.value * (SPACEFLIGHT_CONFIG.BACKDROP_PARALLAX_PX * 0.45) + Math.sin(a * 2) * (driftAmp * 0.32) + panY.value;
+    const tx = Math.max(-safeMarginX, Math.min(safeMarginX, rawX));
+    const ty = Math.max(-safeMarginY, Math.min(safeMarginY, rawY));
     const roll = Math.sin(b) * (rollAmp * 0.55);
     return {
       transform: [
-        { translateX: tiltX.value * (SPACEFLIGHT_CONFIG.BACKDROP_PARALLAX_PX * 0.4) + figX + panX.value },
-        { translateY: tiltY.value * (SPACEFLIGHT_CONFIG.BACKDROP_PARALLAX_PX * 0.4) + figY + panY.value },
+        { translateX: tx },
+        { translateY: ty },
         { rotate: `${roll}deg` },
-        { scale: 1 },
+        { scale: totalScale },
       ],
     };
   });
@@ -201,19 +209,10 @@ export function HubViewport({
   ];
 
   // Build Skia polygon clip paths cleanly in screen coordinates (Skia v2 immutable paths)
-  const modulePaths = useMemo(() => {
-    const out: Record<string, ReturnType<typeof Skia.Path.MakeFromSVGString>> = {};
-    for (const m of sector.modules) {
-      const cmds = m.mask_polygon.map(([nx, ny], idx) => {
-        const sx = (offsetX + nx * drawW).toFixed(2);
-        const sy = (offsetY + ny * drawH).toFixed(2);
-        return `${idx === 0 ? 'M' : 'L'} ${sx} ${sy}`;
-      });
-      cmds.push('Z');
-      out[m.id] = Skia.Path.MakeFromSVGString(cmds.join(' '));
-    }
-    return out;
-  }, [sector.modules, drawW, drawH, offsetX, offsetY]);
+  const modulePaths = useMemo(
+    () => buildModulePaths(sector.modules, drawW, drawH, offsetX, offsetY),
+    [sector.modules, drawW, drawH, offsetX, offsetY]
+  );
 
   const builtSet = useMemo(() => new Set(builtModuleIds), [builtModuleIds]);
   const buildingMod = buildingModuleId
@@ -222,82 +221,18 @@ export function HubViewport({
 
   const affordable = nextModule ? availableStars >= nextModule.star_cost : false;
 
-  // Map chip anchor safely inside horizontal screen bounds
+  // Map chip anchor safely inside horizontal screen bounds (nudge Habitat chip off white core!)
   const chipPos = useMemo(() => {
     if (!nextModule) return null;
     const [ax, ay] = mapPt(nextModule.anchor_xy[0], nextModule.anchor_xy[1]);
+    const isHabitat = nextModule.id === 'habitat_array';
+    const nudgeX = isHabitat ? 16 : 0;
+    const nudgeY = isHabitat ? 42 : 24;
     return {
-      left: Math.max(18, Math.min(W - 196, ax - 88)),
-      top: Math.max(120, Math.min(H - 220, ay + 24)),
+      left: Math.max(18, Math.min(W - 196, ax - 88 + nudgeX)),
+      top: Math.max(120, Math.min(H - 220, ay + nudgeY)),
     };
   }, [nextModule, W, H, drawW, drawH, offsetX, offsetY]);
-
-  const handleViewportTap = (evt: { nativeEvent: { locationX: number; locationY: number } }) => {
-    const { locationX, locationY } = evt.nativeEvent;
-    const nx = (locationX - offsetX) / drawW;
-    const ny = (locationY - offsetY) / drawH;
-    // Check if user tapped any already-built module
-    const hit = sector.modules.find((m) => builtSet.has(m.id) && pointInPoly(nx, ny, m.mask_polygon));
-    if (hit) {
-      setTooltipMod(hit);
-      if (tooltipTimer.current) clearTimeout(tooltipTimer.current);
-      tooltipTimer.current = setTimeout(() => setTooltipMod(null), 2600);
-    } else {
-      setTooltipMod(null);
-    }
-  };
-
-  if (useSplitParallax) {
-    if (sector.sector_id === 'neutron_drift') {
-      return (
-        <NeutronDriftParallax
-          sector={sector}
-          builtModuleIds={builtModuleIds}
-          nextModule={nextModule}
-          availableStars={availableStars}
-          unlockedLevel={unlockedLevel}
-          buildingModuleId={buildingModuleId}
-          buildProgress={buildProgress}
-          reducedMotion={reducedMotion}
-          active={active}
-          arrivalKey={arrivalKey}
-          onBuildPress={onBuildPress}
-        />
-      );
-    }
-    if (sector.sector_id === 'event_horizon') {
-      return (
-        <EventHorizonParallax
-          sector={sector}
-          builtModuleIds={builtModuleIds}
-          nextModule={nextModule}
-          availableStars={availableStars}
-          unlockedLevel={unlockedLevel}
-          buildingModuleId={buildingModuleId}
-          buildProgress={buildProgress}
-          reducedMotion={reducedMotion}
-          active={active}
-          arrivalKey={arrivalKey}
-          onBuildPress={onBuildPress}
-        />
-      );
-    }
-    return (
-      <SectorSplitParallax
-        sector={sector}
-        builtModuleIds={builtModuleIds}
-        nextModule={nextModule}
-        availableStars={availableStars}
-        unlockedLevel={unlockedLevel}
-        buildingModuleId={buildingModuleId}
-        buildProgress={buildProgress}
-        reducedMotion={reducedMotion}
-        active={active}
-        arrivalKey={arrivalKey}
-        onBuildPress={onBuildPress}
-      />
-    );
-  }
 
   const starfieldMode =
     motion.radial_mode === 'diagonal_jet_stream'
@@ -493,6 +428,7 @@ export function HubViewport({
         emberCount={emberCount}
         debrisIntervalS={debrisIntervalS}
         showForegroundDebris
+        attenuateHudBands
         active={active}
         reducedMotion={reducedMotion}
       />
@@ -544,7 +480,13 @@ export function HubViewport({
           ]}
         >
           <Pressable
-            onPress={() => onBuildPress(nextModule)}
+            onPress={() => {
+              if (!affordable && onInsufficientStars) {
+                onInsufficientStars(nextModule);
+              } else {
+                onBuildPress(nextModule);
+              }
+            }}
             style={({ pressed }) => [
               styles.chip,
               affordable ? styles.chipAffordable : styles.chipLocked,

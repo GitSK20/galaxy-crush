@@ -8,6 +8,7 @@ import { BoosterId } from '../types/game';
 
 export type SectorRadialMode =
   | 'outward'
+  | 'forward_cruise'
   | 'inward_spiral'
   | 'diagonal_jet_stream'
   | 'orbital_ice_drift'
@@ -21,6 +22,7 @@ export interface SectorModuleConfig {
   star_cost: number;
   anchor_xy: [number, number];
   mask_rect?: [number, number, number, number];
+  mask_rects?: Array<[number, number, number, number]>;
   mask_polygon: Array<[number, number]>;
   blueprint_sprite: string | null;
   restored_sprite: string | null;
@@ -38,6 +40,7 @@ export interface SectorMotionProfile {
   jet_angle_deg?: number;
   pulsar_center_xy?: [number, number];
   focus_xy?: [number, number];
+  vanishing_point_xy?: [number, number];
   particle_tint?: [string, string, string];
   star_count?: number;
   star_alpha_hub?: [number, number];
@@ -100,8 +103,8 @@ export interface SectorConfig {
 }
 
 export interface HubAssetPair {
-  baseWireframe: number;
-  fullRestored: number;
+  baseWireframe?: number;
+  fullRestored?: number;
   /** True when a single concept image is used until dedicated wireframe/split PNGs exist */
   isConceptOnly?: boolean;
   /** Optional split 4-layer parallax assets (Layer 2 backdrop + transparent Layer 3 station pair) */
@@ -112,41 +115,32 @@ export interface HubAssetPair {
 
 export const HUB_ASSETS_BY_SECTOR: Record<string, HubAssetPair> = {
   solar_galaxy: {
-    baseWireframe: require('../../assets/hub/hub_base_wireframe.jpg'),
-    fullRestored: require('../../assets/hub/hub_full_restored.jpg'),
+    layer2Bg: require('../../assets/hub/sector_01/hub_s1_layer2_gas_giant_bg.jpg'),
+    layer3Wireframe: require('../../assets/hub/sector_01/hub_s1_layer3_station_wireframe.png'),
+    layer3Restored: require('../../assets/hub/sector_01/hub_s1_layer3_station_restored.png'),
   },
   event_horizon: {
-    baseWireframe: require('../../assets/hub/hub_s2_wireframe.jpg'),
-    fullRestored: require('../../assets/hub/hub_s2_restored.jpg'),
-    layer2Bg: require('../../assets/hub/hub_s2_layer2_blackhole_bg.png'),
+    layer2Bg: require('../../assets/hub/hub_s2_layer2_blackhole_bg.jpg'),
     layer3Wireframe: require('../../assets/hub/hub_s2_layer3_station_wireframe.png'),
     layer3Restored: require('../../assets/hub/hub_s2_layer3_station_restored.png'),
   },
   neutron_drift: {
-    baseWireframe: require('../../assets/hub/hub_s3_wireframe.jpg'),
-    fullRestored: require('../../assets/hub/hub_s3_restored.jpg'),
-    layer2Bg: require('../../assets/hub/sector_03/hub_s3_layer2_pulsar_bg.png'),
+    layer2Bg: require('../../assets/hub/sector_03/hub_s3_layer2_pulsar_bg.jpg'),
     layer3Wireframe: require('../../assets/hub/sector_03/hub_s3_layer3_station_wireframe.png'),
     layer3Restored: require('../../assets/hub/sector_03/hub_s3_layer3_station_restored.png'),
   },
   cryo_ring: {
-    baseWireframe: require('../../assets/hub/sector_ice_concept.jpg'),
-    fullRestored: require('../../assets/hub/sector_ice_concept.jpg'),
-    layer2Bg: require('../../assets/hub/sector_04/hub_s4_layer2_cryo_bg.png'),
+    layer2Bg: require('../../assets/hub/sector_04/hub_s4_layer2_cryo_bg.jpg'),
     layer3Wireframe: require('../../assets/hub/sector_04/hub_s4_layer3_station_wireframe.png'),
     layer3Restored: require('../../assets/hub/sector_04/hub_s4_layer3_station_restored.png'),
   },
   quantum_rift: {
-    baseWireframe: require('../../assets/hub/sector_quantum_concept.jpg'),
-    fullRestored: require('../../assets/hub/sector_quantum_concept.jpg'),
-    layer2Bg: require('../../assets/hub/sector_05/hub_s5_layer2_wormhole_bg.png'),
+    layer2Bg: require('../../assets/hub/sector_05/hub_s5_layer2_wormhole_bg.jpg'),
     layer3Wireframe: require('../../assets/hub/sector_05/hub_s5_layer3_station_wireframe.png'),
     layer3Restored: require('../../assets/hub/sector_05/hub_s5_layer3_station_restored.png'),
   },
   magma_forge: {
-    baseWireframe: require('../../assets/hub/sector_volcano_concept.jpg'),
-    fullRestored: require('../../assets/hub/sector_volcano_concept.jpg'),
-    layer2Bg: require('../../assets/hub/sector_06/hub_s6_layer2_volcano_bg.png'),
+    layer2Bg: require('../../assets/hub/sector_06/hub_s6_layer2_volcano_bg.jpg'),
     layer3Wireframe: require('../../assets/hub/sector_06/hub_s6_layer3_station_wireframe.png'),
     layer3Restored: require('../../assets/hub/sector_06/hub_s6_layer3_station_restored.png'),
   },
@@ -210,7 +204,7 @@ export function getSectorMotion(sector: SectorConfig): SectorMotionConfig {
     const tint = mp.particle_tint;
     return {
       radial_mode: mp.radial_mode,
-      gravity_center_xy: mp.focus_xy ?? mp.pulsar_center_xy ?? [0.5, 0.5],
+      gravity_center_xy: mp.vanishing_point_xy ?? mp.focus_xy ?? mp.pulsar_center_xy ?? [0.5, 0.5],
       jet_angle_deg: mp.jet_angle_deg,
       beam_pulse_hz: mp.beam_pulse_hz,
       star_count: mp.star_count,
@@ -292,4 +286,138 @@ export function getRestorationProgress(
     builtCount,
     complete: builtCount >= sector.modules.length,
   };
+}
+
+/** Timed supply drop interval for each 100%-restored station (4 hours). */
+export const SUPPLY_DROP_INTERVAL_MS = 4 * 60 * 60 * 1000;
+
+export interface SectorPerkConfig {
+  label: string; // concise badge text e.g. "+10% SCORE"
+  description: string;
+  supplyCoins: number; // coins awarded every 4h once 100% restored
+}
+
+export const SECTOR_PERKS: Record<string, SectorPerkConfig> = {
+  solar_galaxy: {
+    label: '+10% SCORE',
+    description: 'Restored Solar Observatory boosts score on every level.',
+    supplyCoins: 75,
+  },
+  event_horizon: {
+    label: '+15% COINS',
+    description: 'Accretion harvesters grant bonus coins on every win.',
+    supplyCoins: 100,
+  },
+  neutron_drift: {
+    label: '12m LIFE REGEN',
+    description: 'Pulsar coils speed up life regeneration (15m -> 12m).',
+    supplyCoins: 125,
+  },
+  cryo_ring: {
+    label: '+1 START MOVE',
+    description: 'Cryo Ring reserves add +1 starting move to every level.',
+    supplyCoins: 150,
+  },
+  quantum_rift: {
+    label: '+1 MAX LIFE',
+    description: 'Quantum gyro expands your max life capacity (5 -> 6).',
+    supplyCoins: 175,
+  },
+  magma_forge: {
+    label: '15% SHOP OFF',
+    description: 'Forge bays lower booster coin costs by 15%.',
+    supplyCoins: 200,
+  },
+};
+
+export function getSectorPerk(sectorId: string): SectorPerkConfig {
+  return (
+    SECTOR_PERKS[sectorId] ?? {
+      label: '+5% SCORE',
+      description: 'Restored station bonus.',
+      supplyCoins: 75,
+    }
+  );
+}
+
+export interface ActiveSectorBuffs {
+  scoreMult: number;
+  coinMult: number;
+  lifeRegenMs: number;
+  bonusMoves: number;
+  maxLives: number;
+  boosterDiscountMult: number;
+  completedSectorIds: string[];
+  activeLabels: string[];
+}
+
+/**
+ * Computes cumulative passive buffs granted by all 100%-restored sectors.
+ */
+export function computeActiveSectorBuffs(
+  builtModuleIdsBySector: Record<string, string[]>
+): ActiveSectorBuffs {
+  const completedIds: string[] = [];
+  const activeLabels: string[] = [];
+  for (const s of ALL_SECTORS) {
+    const built = builtModuleIdsBySector[s.sector_id] ?? [];
+    if (getRestorationProgress(s, built).complete) {
+      completedIds.push(s.sector_id);
+      const perk = SECTOR_PERKS[s.sector_id];
+      if (perk) activeLabels.push(perk.label);
+    }
+  }
+  const has = (id: string) => completedIds.includes(id);
+  return {
+    scoreMult: has('solar_galaxy') ? 1.1 : 1.0,
+    coinMult: has('event_horizon') ? 1.15 : 1.0,
+    lifeRegenMs: has('neutron_drift') ? 12 * 60 * 1000 : 15 * 60 * 1000,
+    bonusMoves: has('cryo_ring') ? 1 : 0,
+    maxLives: has('quantum_rift') ? 6 : 5,
+    boosterDiscountMult: has('magma_forge') ? 0.85 : 1.0,
+    completedSectorIds: completedIds,
+    activeLabels,
+  };
+}
+
+/**
+ * Checks whether a sector's Warp Gate is unlocked:
+ * - Sector 1 is always unlocked.
+ * - Sector N (N >= 2) unlocks when Sector N-1 is 100% restored,
+ *   OR if the player already has existing progress inside Sector N
+ *   (protects existing saves/testers from being locked out).
+ */
+export function isSectorUnlocked(
+  sector: SectorConfig,
+  builtModuleIdsBySector: Record<string, string[]>,
+  completedLevels: Record<number, { stars: number; bestScore: number }> = {}
+): boolean {
+  const idx = ALL_SECTORS.findIndex((s) => s.sector_id === sector.sector_id);
+  if (idx <= 0) return true;
+  const prev = ALL_SECTORS[idx - 1];
+  const prevBuilt = builtModuleIdsBySector[prev.sector_id] ?? [];
+  if (getRestorationProgress(prev, prevBuilt).complete) return true;
+
+  // Grandfathered access if player already built modules or beat a level in this sector
+  if ((builtModuleIdsBySector[sector.sector_id]?.length ?? 0) > 0) return true;
+  const [start, end] = sector.level_range ?? [1, 20];
+  for (let id = start; id <= end; id++) {
+    if (completedLevels[id]?.stars > 0) return true;
+  }
+  return false;
+}
+
+export function getPreviousSector(sectorId: string): SectorConfig | null {
+  const idx = ALL_SECTORS.findIndex((s) => s.sector_id === sectorId);
+  if (idx <= 0) return null;
+  return ALL_SECTORS[idx - 1];
+}
+
+export function getSectorByLevelId(levelId: number): SectorConfig {
+  return (
+    ALL_SECTORS.find((s) => {
+      const [start, end] = s.level_range ?? [1, 20];
+      return levelId >= start && levelId <= end;
+    }) ?? SECTOR_01_SOLAR_GALAXY
+  );
 }

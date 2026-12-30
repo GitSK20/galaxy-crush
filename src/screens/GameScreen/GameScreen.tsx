@@ -46,7 +46,7 @@ function keyOf(r: number, c: number) {
 export function GameScreen({ navigation, route }: Props) {
   const level = getLevelById(route.params.levelId);
   const galaxy = getGalaxyById(level.galaxyId);
-  const { progress, completeLevel, consumeLife, buyBooster, useBooster } = useProgress();
+  const { progress, buffs, getBoosterCost, completeLevel, consumeLife, buyBooster, useBooster } = useProgress();
 
   const initialBoardRef = useRef<BoardGrid | null>(null);
   if (!initialBoardRef.current) {
@@ -55,7 +55,7 @@ export function GameScreen({ navigation, route }: Props) {
   const [board, setBoard] = useState<BoardGrid>(initialBoardRef.current);
   const [anim, setAnim] = useState<BoardAnimState>({ type: 'idle' });
   const [score, setScore] = useState(0);
-  const [moves, setMoves] = useState(level.moves);
+  const [moves, setMoves] = useState(level.moves + buffs.bonusMoves);
   const [objectives, setObjectives] = useState<ObjectiveProgress[]>(() =>
     createObjectiveProgress(level, initialBoardRef.current!)
   );
@@ -96,8 +96,12 @@ export function GameScreen({ navigation, route }: Props) {
 
   const mountedRef = useRef(true);
   const busyRef = useRef(false);
+  const pausedRef = useRef(false);
+  const prevLevelIdRef = useRef(level.id);
   const bannerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const outcomeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const popupTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const activeRafRef = useRef<number | null>(null);
   const popupIdRef = useRef(1);
 
@@ -106,11 +110,18 @@ export function GameScreen({ navigation, route }: Props) {
   }, [busy]);
 
   useEffect(() => {
+    pausedRef.current = paused;
+  }, [paused]);
+
+  useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       if (bannerTimer.current) clearTimeout(bannerTimer.current);
       if (idleTimer.current) clearTimeout(idleTimer.current);
+      if (outcomeTimer.current) clearTimeout(outcomeTimer.current);
+      popupTimersRef.current.forEach((t) => clearTimeout(t));
+      popupTimersRef.current.clear();
       if (activeRafRef.current !== null) cancelAnimationFrame(activeRafRef.current);
       if (jetSurgeRafRef.current !== null) cancelAnimationFrame(jetSurgeRafRef.current);
     };
@@ -123,8 +134,8 @@ export function GameScreen({ navigation, route }: Props) {
     const start = Date.now();
     const tick = (now: number) => {
       if (!mountedRef.current) return;
-      // Pause idle background ticker during active swap/clear/fall tweens so blasts run silky smooth
-      if (!busyRef.current && now - last >= 33) {
+      // Pause idle background ticker while paused or during active swap/clear/fall tweens
+      if (!busyRef.current && !pausedRef.current && now - last >= 33) {
         last = now;
         setPulsePhase(((Date.now() - start) / 1000) % 3600);
       }
@@ -134,13 +145,15 @@ export function GameScreen({ navigation, route }: Props) {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  // Initialize cleanly when levelId changes
+  // Re-initialize only when navigating to a different levelId (avoids double-gen on first mount)
   useEffect(() => {
+    if (prevLevelIdRef.current === level.id) return;
+    prevLevelIdRef.current = level.id;
     const initial = createInitialBoard(level);
     setBoard(initial);
     setAnim({ type: 'idle' });
     setScore(0);
-    setMoves(level.moves);
+    setMoves(level.moves + buffs.bonusMoves);
     setObjectives(createObjectiveProgress(level, initial));
     setSelected(null);
     setHint(null);
@@ -174,9 +187,11 @@ export function GameScreen({ navigation, route }: Props) {
   const addPopup = useCallback((text: string, row: number, col: number, color = '#FFE052') => {
     const id = `pop_${popupIdRef.current++}`;
     setPopups((prev) => [...prev.slice(-4), { id, text, row, col, color }]);
-    setTimeout(() => {
+    const t = setTimeout(() => {
+      popupTimersRef.current.delete(t);
       if (mountedRef.current) setPopups((prev) => prev.filter((p) => p.id !== id));
     }, 760);
+    popupTimersRef.current.add(t);
   }, []);
 
   const runTween = useCallback((durationMs: number, onProgress: (p: number) => void): Promise<void> => {
@@ -209,18 +224,20 @@ export function GameScreen({ navigation, route }: Props) {
         const totalFinal = finalScore + moveBonus;
         const stars = calculateStars(totalFinal, level);
         const bonusCoins = stars === 3 ? level.threeStarBonus : 0;
-        const deltaStars = completeLevel(level.id, stars, totalFinal, level.coinReward, bonusCoins);
+        const { deltaStars, finalCoins } = completeLevel(level.id, stars, totalFinal, level.coinReward, bonusCoins);
         audioService.play('win');
         audioService.hapticSuccess();
         showBanner('VICTORY!', 900);
-        setTimeout(() => {
+        if (outcomeTimer.current) clearTimeout(outcomeTimer.current);
+        outcomeTimer.current = setTimeout(() => {
+          outcomeTimer.current = null;
           if (!mountedRef.current) return;
           navigation.replace('LevelComplete', {
             levelId: level.id,
             score: totalFinal,
             stars,
             deltaStars,
-            coinsEarned: level.coinReward,
+            coinsEarned: finalCoins,
             bonusCoins,
           });
         }, 600);
@@ -231,7 +248,9 @@ export function GameScreen({ navigation, route }: Props) {
         consumeLife();
         audioService.play('fail');
         audioService.hapticError();
-        setTimeout(() => {
+        if (outcomeTimer.current) clearTimeout(outcomeTimer.current);
+        outcomeTimer.current = setTimeout(() => {
+          outcomeTimer.current = null;
           if (!mountedRef.current) return;
           navigation.replace('LevelFailed', {
             levelId: level.id,
@@ -306,8 +325,9 @@ export function GameScreen({ navigation, route }: Props) {
         if (ev.brokenAsteroids.length > 0) audioService.play('asteroid');
         audioService.hapticMedium();
 
-        // Update live score + objectives per cascade step
-        runningScore += ev.pointsEarned;
+        // Update live score (+ Sector 1 Solar Observatory bonus if unlocked!) + objectives per cascade step
+        const boostedPts = Math.round(ev.pointsEarned * buffs.scoreMult);
+        runningScore += boostedPts;
         runningObj = updateObjectiveProgress(runningObj, {
           score: runningScore,
           clearedCounts: stepCounts,
@@ -341,7 +361,7 @@ export function GameScreen({ navigation, route }: Props) {
           const avgR = ev.clearedCells.reduce((s, p) => s + p.row, 0) / ev.clearedCells.length;
           const avgC = ev.clearedCells.reduce((s, p) => s + p.col, 0) / ev.clearedCells.length;
           addPopup(
-            `+${ev.pointsEarned}`,
+            `+${boostedPts}`,
             avgR,
             avgC,
             ev.comboCount >= 2 ? '#FF9CF5' : '#FFE052'
@@ -498,7 +518,7 @@ export function GameScreen({ navigation, route }: Props) {
   const handleBoosterPress = async (id: BoosterId) => {
     if (busy || paused) return;
     if (progress.boosters[id] <= 0) {
-      const cost = BOOSTER_COSTS[id];
+      const cost = getBoosterCost(id);
       if (progress.coins < cost) {
         Alert.alert('Not Enough Coins', `You need ${cost} coins to buy this booster.`);
         return;

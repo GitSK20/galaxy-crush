@@ -8,7 +8,7 @@ import { AppNavigator } from './src/navigation/AppNavigator';
 
 export default function App() {
   return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
+    <GestureHandlerRootView style={{ flex: 1, backgroundColor: '#050814' }}>
       <SafeAreaProvider>
         <ProgressProvider>
           <StatusBar style="light" />
