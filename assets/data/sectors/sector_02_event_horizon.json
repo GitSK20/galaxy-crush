@@ -31,7 +31,7 @@
   },
   "motion": {
     "radial_mode": "inward_spiral",
-    "gravity_center_xy": [0.21, 0.37],
+    "gravity_center_xy": [0.50, 0.34],
     "tilt_shifts_px": [2, 8, 16, 28],
     "layer2_overscan": 1.08,
     "layer3_overscan": 1.04,

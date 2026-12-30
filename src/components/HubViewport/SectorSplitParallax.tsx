@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import {
   BlurMask,
   Canvas,
@@ -339,6 +339,13 @@ export function SectorSplitParallax({
     <View style={[StyleSheet.absoluteFill, { opacity: crossFadeOp, backgroundColor: '#03060E' }]}>
       {/* a. LAYER 2: Overscanned celestial backdrop + ambient landmark shimmer/pulse */}
       <Animated.View style={[StyleSheet.absoluteFill, l2Style]} pointerEvents="none">
+        {!layer2Img && assets.layer2Bg && (
+          <Image
+            source={assets.layer2Bg}
+            style={{ position: 'absolute', left: offsetX, top: offsetY, width: drawW, height: drawH }}
+            resizeMode="contain"
+          />
+        )}
         <Canvas style={{ width: W, height: H }}>
           {layer2Img && (
             <SkiaImage
@@ -404,6 +411,13 @@ export function SectorSplitParallax({
 
       {/* c. LAYER 3: Transparent wireframe + masked restored station + accents + exhaust */}
       <Animated.View style={[StyleSheet.absoluteFill, l3Style]} pointerEvents="none">
+        {!stationWireImg && assets.layer3Wireframe && (
+          <Image
+            source={assets.layer3Wireframe}
+            style={{ position: 'absolute', left: offsetX, top: offsetY, width: drawW, height: drawH }}
+            resizeMode="contain"
+          />
+        )}
         <Canvas style={{ width: W, height: H }}>
           {stationWireImg && (
             <SkiaImage

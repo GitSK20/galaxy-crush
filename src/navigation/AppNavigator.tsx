@@ -39,7 +39,7 @@ export function AppNavigator() {
         <Stack.Screen name="Game" component={GameScreen} />
         <Stack.Screen name="LevelComplete" component={LevelCompleteScreen} />
         <Stack.Screen name="LevelFailed" component={LevelFailedScreen} />
-        <Stack.Screen name="SkyTransit" component={SkyTransitScreen} />
+        <Stack.Screen name="SkyTransit" component={SkyTransitScreen} options={{ animation: 'none' }} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
       </Stack.Navigator>
     </NavigationContainer>
