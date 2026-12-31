@@ -116,6 +116,8 @@ export function HomeScreen({ navigation }: Props) {
   const mountedRef = useRef(true);
   const rafRef = useRef<number | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const launchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const claimingRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -123,6 +125,7 @@ export function HomeScreen({ navigation }: Props) {
       mountedRef.current = false;
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
     };
   }, []);
 
@@ -209,17 +212,41 @@ export function HomeScreen({ navigation }: Props) {
   );
 
   const handleClaimReward = () => {
-    const ok = claimSectorReward(sector.completion_reward, sector.sector_id);
+    if (claimingRef.current) return;
+    claimingRef.current = true;
+
+    const targetSectorId = sector.sector_id;
+    const targetSectorNumber = sector.sector_number;
+    const ok = claimSectorReward(sector.completion_reward, targetSectorId);
+    const transit = getTransitFromSector(targetSectorId);
+    const alreadyFlown = transit ? Boolean(progress.completedTransits?.[transit.transit_id]) : false;
+
     setShowRewardModal(false);
-    const transit = getTransitFromSector(sector.sector_id);
+
     if (ok) {
       audioService.play('win');
       audioService.hapticSuccess();
-      if (transit) {
-        navigation.navigate('SkyTransit', { transitId: transit.transit_id, isReplay: false });
-        return;
-      }
-      flashToast(`Sector ${sector.sector_number} rewards claimed!`);
+    }
+
+    if (transit) {
+      // Wait for Android Modal Dialog teardown before pushing SkyTransit (prevents dropped navigation!)
+      if (launchTimerRef.current) clearTimeout(launchTimerRef.current);
+      launchTimerRef.current = setTimeout(() => {
+        launchTimerRef.current = null;
+        claimingRef.current = false;
+        if (mountedRef.current) {
+          navigation.navigate('SkyTransit', {
+            transitId: transit.transit_id,
+            isReplay: alreadyFlown,
+          });
+        }
+      }, 90);
+      return;
+    }
+
+    claimingRef.current = false;
+    if (ok) {
+      flashToast(`Sector ${targetSectorNumber} rewards claimed!`);
     }
   };
 
@@ -549,11 +576,11 @@ export function HomeScreen({ navigation }: Props) {
         </View>
       </Modal>
 
-      {/* SECTOR 1 COMPLETE REWARD MODAL */}
+      {/* SECTOR COMPLETE REWARD MODAL */}
       <Modal
         visible={showRewardModal}
         transparent
-        animationType="fade"
+        animationType="none"
         onRequestClose={handleClaimReward}
       >
         <View style={styles.modalBackdrop}>
